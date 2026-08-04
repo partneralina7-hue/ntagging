@@ -8,8 +8,8 @@ export interface WhatsAppContext {
 }
 
 /**
- * 构造唯一的 WhatsApp 联系入口。URLSearchParams 会负责转义商品名称和页面 URL 中的
- * 特殊字符，避免 `&`、`?` 或 `#` 被误解释成新的查询参数。
+ * 构造唯一的 WhatsApp 联系入口。消息统一使用 encodeURIComponent 百分号编码，
+ * 避免商品名称或页面 URL 中的 `&`、`?`、`#`、`+` 被误解释为查询参数。
  */
 export function buildWhatsAppUrl(context: WhatsAppContext = {}): string {
   const productName = context.productName?.trim()
