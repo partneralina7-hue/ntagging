@@ -2,7 +2,9 @@ package com.ntagging.inquiry;
 
 import com.ntagging.catalog.product.Product;
 import com.ntagging.web.ApiException;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.JoinType;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -11,8 +13,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Locale;
 
 /** 后台询盘筛选、状态变更和 CSV 导出唯一业务入口。 */
@@ -25,9 +30,19 @@ public class AdminInquiryService {
     };
 
     private final InquiryRepository inquiryRepository;
+    private final EntityManager entityManager;
+    private final int exportPageSize;
 
-    public AdminInquiryService(InquiryRepository inquiryRepository) {
+    public AdminInquiryService(
+            InquiryRepository inquiryRepository,
+            EntityManager entityManager,
+            @Value("${ntagging.inquiry.export-page-size:500}") int exportPageSize) {
         this.inquiryRepository = inquiryRepository;
+        this.entityManager = entityManager;
+        if (exportPageSize < 1) {
+            throw new IllegalArgumentException("Inquiry export page size must be positive.");
+        }
+        this.exportPageSize = exportPageSize;
     }
 
     @Transactional(readOnly = true)
@@ -55,22 +70,40 @@ public class AdminInquiryService {
     }
 
     @Transactional(readOnly = true)
-    public byte[] export(String status, String keyword) {
-        List<Inquiry> inquiries = inquiryRepository.findAll(specification(status, keyword),
-                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
-        StringBuilder csv = new StringBuilder();
+    public void export(String status, String keyword, OutputStream outputStream) throws IOException {
+        BufferedWriter csv = new BufferedWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8));
         appendRow(csv, CSV_HEADER);
-        for (Inquiry inquiry : inquiries) {
-            Product product = inquiry.getProduct();
-            appendRow(csv, new String[]{
-                    inquiry.getPublicNumber(), product == null ? null : product.getSku(),
-                    product == null ? null : product.getName(), inquiry.getName(), inquiry.getCompany(),
-                    inquiry.getCountry(), inquiry.getEmail(), inquiry.getPhone(), inquiry.getQuantity(),
-                    inquiry.getMessage(), inquiry.getStatus().name(), inquiry.getInternalNotes(),
-                    inquiry.getCreatedAt() == null ? null : inquiry.getCreatedAt().toString()
-            });
+        int pageNumber = 0;
+        Page<Inquiry> page;
+        do {
+            page = inquiryRepository.findAll(specification(status, keyword), PageRequest.of(
+                    pageNumber, exportPageSize,
+                    Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
+            for (Inquiry inquiry : page.getContent()) {
+                Product product = inquiry.getProduct();
+                appendRow(csv, new String[]{
+                        inquiry.getPublicNumber(), product == null ? null : product.getSku(),
+                        product == null ? null : product.getName(), inquiry.getName(), inquiry.getCompany(),
+                        inquiry.getCountry(), inquiry.getEmail(), inquiry.getPhone(), inquiry.getQuantity(),
+                        inquiry.getMessage(), inquiry.getStatus().name(), inquiry.getInternalNotes(),
+                        inquiry.getCreatedAt() == null ? null : inquiry.getCreatedAt().toString()
+                });
+            }
+            // JPA 一级缓存也会持有已读实体；逐页清理后，内存上限才真正与 page size 一致。
+            entityManager.clear();
+            pageNumber++;
+        } while (page.hasNext());
+        csv.flush();
+    }
+
+    private void appendRow(BufferedWriter csv, String[] fields) throws IOException {
+        for (int index = 0; index < fields.length; index++) {
+            if (index > 0) {
+                csv.write(',');
+            }
+            csv.write(CsvEscaper.escape(fields[index]));
         }
-        return csv.toString().getBytes(StandardCharsets.UTF_8);
+        csv.write("\r\n");
     }
 
     private Specification<Inquiry> specification(String statusValue, String keywordValue) {
@@ -110,16 +143,6 @@ public class AdminInquiryService {
         } catch (IllegalArgumentException exception) {
             throw badRequest();
         }
-    }
-
-    private void appendRow(StringBuilder csv, String[] fields) {
-        for (int index = 0; index < fields.length; index++) {
-            if (index > 0) {
-                csv.append(',');
-            }
-            csv.append(CsvEscaper.escape(fields[index]));
-        }
-        csv.append("\r\n");
     }
 
     private AdminInquiryResponse response(Inquiry inquiry) {

@@ -28,7 +28,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 通过公共入口、后台真实 Session 与 MySQL 验证询盘提交、处理、检索和 CSV。 */
-@SpringBootTest
+@SpringBootTest(properties = {
+        "TRUSTED_PROXY_CIDRS=127.0.0.0/8",
+        "ntagging.inquiry.export-page-size=2"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class InquiryIntegrationTest {
@@ -108,6 +111,22 @@ class InquiryIntegrationTest {
     }
 
     @Test
+    void trustedProxySeparatesInquiryRateLimitsByResolvedVisitorAddress() throws Exception {
+        withFixture(fixture -> {
+            String proxyAddress = "127.4.4.1";
+            for (int attempt = 0; attempt < 5; attempt++) {
+                submitForwarded(fixture, fixture.prefix() + " visitor-a-" + attempt,
+                        proxyAddress, "198.51.100.141").andExpect(status().isCreated());
+            }
+            submitForwarded(fixture, fixture.prefix() + " visitor-b",
+                    proxyAddress, "198.51.100.142").andExpect(status().isCreated());
+            submitForwarded(fixture, fixture.prefix() + " visitor-a-sixth",
+                    proxyAddress, "198.51.100.141").andExpect(status().isTooManyRequests());
+            assertThat(countInquiries(fixture)).isEqualTo(6);
+        });
+    }
+
+    @Test
     void administratorUpdatesSearchesLiteralKeywordAndExportsFormulaSafeCsv() throws Exception {
         withFixture(fixture -> {
             submit(fixture, fixture.visibleProductId(), "", fixture.literalName(), "127.4.3.1")
@@ -165,9 +184,61 @@ class InquiryIntegrationTest {
         });
     }
 
+    @Test
+    void csvExportStreamsStableFilteredPagesIncludingFinalPartialPage() throws Exception {
+        withFixture(fixture -> {
+            String remotePrefix = "127.4.5.";
+            for (int index = 0; index < 6; index++) {
+                submit(fixture, fixture.visibleProductId(), "", fixture.prefix() + " stream-" + index,
+                        remotePrefix + (index + 10)).andExpect(status().isCreated());
+            }
+
+            // 每两个相邻询盘共享 created_at，借此同时锁定 createdAt DESC、id DESC 的稳定翻页顺序。
+            for (int index = 0; index < 6; index++) {
+                jdbcTemplate.update("UPDATE inquiries SET created_at = ? WHERE name = ?",
+                        "2026-08-05 00:0" + (index / 2) + ":00.000000",
+                        fixture.prefix() + " stream-" + index);
+            }
+            jdbcTemplate.update("UPDATE inquiries SET status = 'QUOTED' WHERE name = ?",
+                    fixture.prefix() + " stream-5");
+
+            AuthenticatedClient client = login(fixture);
+            MvcResult result = mockMvc.perform(get("/api/admin/inquiries/export.csv")
+                            .session(client.session())
+                            .param("status", "NEW")
+                            .param("keyword", fixture.prefix() + " stream"))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            String csv = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+            int previousPosition = -1;
+            for (int index : new int[]{4, 3, 2, 1, 0}) {
+                String expectedName = fixture.prefix() + " stream-" + index;
+                int position = csv.indexOf(expectedName);
+                assertThat(position).as(expectedName + " must occur exactly once in stable order")
+                        .isGreaterThan(previousPosition);
+                assertThat(csv.indexOf(expectedName, position + 1)).isEqualTo(-1);
+                previousPosition = position;
+            }
+            assertThat(csv).doesNotContain(fixture.prefix() + " stream-5");
+        });
+    }
+
     private org.springframework.test.web.servlet.ResultActions submit(
             Fixture fixture, Long productId, String website, String name, String remoteAddress) throws Exception {
         return submit(fixture, productId == null ? null : productId.toString(), website, name, remoteAddress);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions submitForwarded(
+            Fixture fixture, String name, String remoteAddress, String forwardedFor) throws Exception {
+        return mockMvc.perform(post("/api/inquiries")
+                .with(request -> {
+                    request.setRemoteAddr(remoteAddress);
+                    request.addHeader("X-Forwarded-For", forwardedFor);
+                    return request;
+                })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(inquiryBody(fixture, null, "", name))));
     }
 
     private org.springframework.test.web.servlet.ResultActions submit(
