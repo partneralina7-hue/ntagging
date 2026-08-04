@@ -15,12 +15,14 @@ describe('后台认证守卫', () => {
   it('未登录时携带编码后的站内原路径跳转登录', async () => {
     getSession.mockRejectedValue({ statusCode: 401 })
     await adminAuth({ fullPath: '/admin/products?published=false' } as never, {} as never)
+    expect(getSession).toHaveBeenCalledWith({ redirectOnUnauthorized: false })
     expect(navigateToMock).toHaveBeenCalledWith('/admin/login?redirect=%2Fadmin%2Fproducts%3Fpublished%3Dfalse', { replace: true })
   })
 
   it('已登录时允许继续且不会跳转', async () => {
     getSession.mockResolvedValue({ username: 'admin' })
     await adminAuth({ fullPath: '/admin/categories' } as never, {} as never)
+    expect(getSession).toHaveBeenCalledWith({ redirectOnUnauthorized: false })
     expect(navigateToMock).not.toHaveBeenCalled()
   })
 

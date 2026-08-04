@@ -26,6 +26,8 @@ interface AdminRequestOptions {
 type AdminFetcher = <T>(path: string, options: AdminRequestOptions) => Promise<T>
 
 interface RawApiError { statusCode?: number, status?: number, data?: { message?: string } }
+interface RequestBehavior { redirectOnUnauthorized?: boolean }
+interface AdminServiceOptions { onUnauthorized?: () => void | Promise<void> }
 
 /** 页面只接收经过归一化的安全错误，内部响应细节不会直接呈现。 */
 export class AdminApiError extends Error {
@@ -37,10 +39,12 @@ export class AdminApiError extends Error {
 
 let csrfToken: CsrfTokenResponse | null = null
 let csrfRequest: Promise<CsrfTokenResponse> | null = null
+let unauthorizedRedirectStarted = false
 
 export function resetAdminCsrfToken() {
   csrfToken = null
   csrfRequest = null
+  unauthorizedRedirectStarted = false
 }
 
 /** 只允许单斜杠开头的站内地址，阻断协议相对地址和外部开放重定向。 */
@@ -65,23 +69,37 @@ function mappedError(error: unknown): AdminApiError {
     403: 'Your security token is no longer valid. Please try again.',
     429: 'Too many requests. Please try again later.'
   }
-  const safeServerMessage = status === 400 || status === 404 || status === 409 ? raw.data?.message : undefined
+  const safeServerMessage = status === 400 || status === 404 || status === 409 || status === 413 ? raw.data?.message : undefined
   return new AdminApiError(status, safeServerMessage || messages[status] || 'The request could not be completed. Please try again.')
 }
 
-export function createAdminService(fetcher: AdminFetcher, baseURL: string) {
-  const get = async <T>(path: string, query?: URLSearchParams, responseType?: 'blob'): Promise<T> => {
+export function createAdminService(fetcher: AdminFetcher, baseURL: string, serviceOptions: AdminServiceOptions = {}) {
+  async function reject(error: unknown, behavior: RequestBehavior): Promise<never> {
+    const mapped = mappedError(error)
+    if (mapped.statusCode === 401) {
+      // 会话过期后旧 CSRF 已没有继续使用的意义；清除后避免下一次登录复用失效 Token。
+      csrfToken = null
+      csrfRequest = null
+      if (behavior.redirectOnUnauthorized !== false && serviceOptions.onUnauthorized && !unauthorizedRedirectStarted) {
+        unauthorizedRedirectStarted = true
+        await serviceOptions.onUnauthorized()
+      }
+    }
+    throw mapped
+  }
+
+  const get = async <T>(path: string, query?: URLSearchParams, responseType?: 'blob', behavior: RequestBehavior = {}): Promise<T> => {
     try {
       return await fetcher<T>(path, { baseURL, method: 'GET', credentials: 'include', query, responseType })
     } catch (error) {
-      throw mappedError(error)
+      return reject(error, behavior)
     }
   }
 
-  const ensureCsrf = async (): Promise<CsrfTokenResponse> => {
+  const ensureCsrf = async (behavior: RequestBehavior = {}): Promise<CsrfTokenResponse> => {
     if (csrfToken) return csrfToken
     if (!csrfRequest) {
-      csrfRequest = get<CsrfTokenResponse>('/admin/auth/csrf').then((response) => {
+      csrfRequest = get<CsrfTokenResponse>('/admin/auth/csrf', undefined, undefined, behavior).then((response) => {
         csrfToken = response
         return response
       }).finally(() => { csrfRequest = null })
@@ -89,8 +107,8 @@ export function createAdminService(fetcher: AdminFetcher, baseURL: string) {
     return csrfRequest
   }
 
-  const write = async <T>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> => {
-    const token = await ensureCsrf()
+  const write = async <T>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown, behavior: RequestBehavior = {}): Promise<T> => {
+    const token = await ensureCsrf(behavior)
     try {
       return await fetcher<T>(path, {
         baseURL,
@@ -100,21 +118,26 @@ export function createAdminService(fetcher: AdminFetcher, baseURL: string) {
         headers: { [token.headerName]: token.token }
       })
     } catch (error) {
-      if ((error as RawApiError).statusCode === 403) resetAdminCsrfToken()
-      throw mappedError(error)
+      if ((error as RawApiError).statusCode === 403) {
+        csrfToken = null
+        csrfRequest = null
+      }
+      return reject(error, behavior)
     }
   }
 
   return {
     getCsrf: ensureCsrf,
-    getSession: () => get<AdminSession>('/admin/auth/session'),
+    getSession: (behavior: RequestBehavior = {}) => get<AdminSession>('/admin/auth/session', undefined, undefined, behavior),
     async login(body: { username: string, password: string }) {
-      await write<AdminSession>('/admin/auth/login', 'POST', body)
-      return get<AdminSession>('/admin/auth/session')
+      await write<AdminSession>('/admin/auth/login', 'POST', body, { redirectOnUnauthorized: false })
+      const session = await get<AdminSession>('/admin/auth/session', undefined, undefined, { redirectOnUnauthorized: false })
+      unauthorizedRedirectStarted = false
+      return session
     },
     async logout() {
       try {
-        await write<void>('/admin/auth/logout', 'POST')
+        await write<void>('/admin/auth/logout', 'POST', undefined, { redirectOnUnauthorized: false })
       } finally {
         resetAdminCsrfToken()
       }
@@ -154,5 +177,12 @@ export function createAdminService(fetcher: AdminFetcher, baseURL: string) {
 
 /** 后台只在浏览器运行，固定使用同源公开 API 前缀以携带 HttpOnly Session Cookie。 */
 export function useAdminService() {
-  return createAdminService($fetch as AdminFetcher, '/api')
+  return createAdminService($fetch as AdminFetcher, '/api', {
+    onUnauthorized: async () => {
+      const current = safeAdminRedirect(`${window.location.pathname}${window.location.search}`)
+      // 登录页和守卫请求显式禁用集中跳转；此判断再防御未来登录页新增普通管理请求造成循环。
+      if (current.startsWith('/admin/login')) return
+      await navigateTo(`/admin/login?redirect=${encodeURIComponent(current)}`, { replace: true })
+    }
+  })
 }

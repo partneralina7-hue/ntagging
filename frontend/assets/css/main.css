@@ -242,7 +242,7 @@ p { color: var(--ink-soft); }
 
 /* 管理区使用独立、紧凑的工作台视觉，不影响公共官网的营销版式。 */
 .admin-shell { min-height: 100vh; color: #17283d; background: #eef3f7; --admin-navy: #071d34; --admin-blue: #0878bd; --admin-line: #d6e0e8; }
-.admin-sidebar { position: fixed; z-index: 120; inset: 0 auto 0 0; display: flex; width: 250px; flex-direction: column; padding: 25px 18px; color: #fff; background: var(--admin-navy); }
+.admin-sidebar { position: fixed; z-index: 120; inset: 0 auto 0 0; display: flex; visibility: visible; width: 250px; flex-direction: column; padding: 25px 18px; color: #fff; background: var(--admin-navy); }
 .admin-brand { display: flex; gap: 12px; align-items: center; margin: 0 7px 34px; color: #fff; font-weight: 800; text-decoration: none; }
 .admin-brand img { width: 128px; filter: brightness(0) invert(1); }
 .admin-brand span { padding-left: 11px; border-left: 1px solid rgba(255,255,255,.3); }
@@ -284,6 +284,7 @@ p { color: var(--ink-soft); }
 .admin-message { margin-bottom: 18px; padding: 12px 14px; border-radius: 7px; font-weight: 650; }
 .admin-message--error { color: #8b1e1e; background: #fff0f0; }
 .admin-message--success { color: #086041; background: #eaf9f2; }
+.admin-field-error { margin: 0; color: #9a2020; font-size: .8rem; font-weight: 650; }
 .admin-table-wrap { width: 100%; overflow-x: auto; }
 .admin-table-wrap table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .admin-table-wrap th, .admin-table-wrap td { padding: 13px 12px; border-bottom: 1px solid var(--admin-line); text-align: left; vertical-align: top; }
@@ -320,8 +321,8 @@ p { color: var(--ink-soft); }
 }
 
 @media (max-width: 760px) {
-  .admin-sidebar { transform: translateX(-100%); transition: transform .2s ease; }
-  .admin-sidebar--open { transform: translateX(0); }
+  .admin-sidebar { visibility: hidden; pointer-events: none; transform: translateX(-100%); transition: transform .2s ease, visibility 0s linear .2s; }
+  .admin-sidebar--open { visibility: visible; pointer-events: auto; transform: translateX(0); transition-delay: 0s; }
   .admin-workspace { margin-left: 0; }
   .admin-topbar { justify-content: space-between; padding-inline: 16px; }
   .admin-menu-button { display: inline-flex; min-height: 40px; align-items: center; padding: 8px 13px; border: 1px solid var(--admin-line); border-radius: 6px; background: #fff; }

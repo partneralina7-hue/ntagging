@@ -88,8 +88,8 @@ onMounted(load)
       <form novalidate @submit.prevent="save">
         <div v-if="errorMessage" class="admin-message admin-message--error" role="alert">{{ errorMessage }}</div>
         <div v-if="successMessage" class="admin-message admin-message--success" role="status">{{ successMessage }}</div>
-        <div class="admin-field"><label for="category-name">Name *</label><input id="category-name" v-model="form.name" required maxlength="255"></div>
-        <div class="admin-field"><label for="category-slug">Slug *</label><input id="category-slug" v-model="form.slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxlength="180"></div>
+        <div class="admin-field"><label for="category-name">Name *</label><input id="category-name" v-model="form.name" required maxlength="200"></div>
+        <div class="admin-field"><label for="category-slug">Slug *</label><input id="category-slug" v-model="form.slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxlength="200"></div>
         <div class="admin-field"><label for="category-parent">Parent category</label><select id="category-parent" v-model="form.parentId"><option :value="null">None</option><option v-for="item in categories.filter(item => item.id !== editingId)" :key="item.id" :value="item.id">{{ item.name }}</option></select></div>
         <div class="admin-field"><label for="category-sort">Sort order</label><input id="category-sort" v-model.number="form.sortOrder" type="number"></div>
         <label class="admin-check"><input v-model="form.published" type="checkbox"> Published</label>

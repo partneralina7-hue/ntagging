@@ -67,11 +67,42 @@ describe('后台管理服务', () => {
   it.each([
     [401, 'Your session has expired.'],
     [409, 'Slug already exists.'],
+    [413, 'File is too large.'],
     [429, 'Too many requests. Please try again later.']
   ])('把 %s 响应映射为可展示错误', async (statusCode, message) => {
-    const fetcher = vi.fn().mockRejectedValue({ statusCode, data: { message: statusCode === 409 ? message : 'internal' } })
+    const fetcher = vi.fn().mockRejectedValue({ statusCode, data: { message: statusCode === 409 || statusCode === 413 ? message : 'internal' } })
     const admin = createAdminService(fetcher, '/api')
     await expect(admin.getCategories()).rejects.toMatchObject<Partial<AdminApiError>>({ statusCode, message })
+  })
+
+  it('普通管理请求遇到 401 清除 CSRF 并集中跳转，认证入口可显式禁止跳转', async () => {
+    const onUnauthorized = vi.fn()
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'first' })
+      .mockRejectedValueOnce({ statusCode: 401 })
+      .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'second' })
+      .mockResolvedValueOnce({ id: '2' })
+      .mockRejectedValueOnce({ statusCode: 401 })
+    const admin = createAdminService(fetcher, '/api', { onUnauthorized })
+
+    await admin.getCsrf()
+    await expect(admin.getCategories()).rejects.toMatchObject({ statusCode: 401 })
+    expect(onUnauthorized).toHaveBeenCalledOnce()
+    await admin.createCategory({ parentId: null, name: 'Tags', slug: 'tags', sortOrder: 0, published: true })
+    expect(fetcher.mock.calls.filter(call => call[0] === '/admin/auth/csrf')).toHaveLength(2)
+
+    await expect(admin.getSession({ redirectOnUnauthorized: false })).rejects.toMatchObject({ statusCode: 401 })
+    expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+
+  it('登录凭据错误不触发会话过期导航', async () => {
+    const onUnauthorized = vi.fn()
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'login' })
+      .mockRejectedValueOnce({ statusCode: 401 })
+    const admin = createAdminService(fetcher, '/api', { onUnauthorized })
+    await expect(admin.login({ username: 'admin', password: 'wrong' })).rejects.toMatchObject({ statusCode: 401 })
+    expect(onUnauthorized).not.toHaveBeenCalled()
   })
 
   it('退出无论请求结果都清除 CSRF，下一次写请求重新获取', async () => {

@@ -13,6 +13,8 @@ const successMessage = ref('')
 const featureLines = ref('')
 const applicationLines = ref('')
 const specs = ref<Array<{ key: string, value: string }>>([{ key: '', value: '' }])
+type RequiredField = 'categoryId' | 'sku' | 'name' | 'slug'
+const fieldErrors = reactive<Record<RequiredField, string>>({ categoryId: '', sku: '', name: '', slug: '' })
 
 const form = reactive<AdminProductInput>({
   categoryId: '', sku: '', name: '', slug: '', summary: '', description: '', mainImageUrl: '', galleryImages: [],
@@ -57,13 +59,13 @@ async function initialize() {
 }
 
 function validate(): string {
-  const messages: string[] = []
-  if (!form.categoryId) messages.push('Category is required.')
-  if (!form.sku.trim()) messages.push('SKU is required.')
-  if (!form.name.trim()) messages.push('Name is required.')
-  if (!form.slug.trim()) messages.push('Slug is required.')
-  else if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug.trim())) messages.push('Slug must use lowercase letters, numbers and single hyphens.')
-  return messages.join(' ')
+  Object.assign(fieldErrors, { categoryId: '', sku: '', name: '', slug: '' })
+  if (!form.categoryId) fieldErrors.categoryId = 'Category is required.'
+  if (!form.sku.trim()) fieldErrors.sku = 'SKU is required.'
+  if (!form.name.trim()) fieldErrors.name = 'Name is required.'
+  if (!form.slug.trim()) fieldErrors.slug = 'Slug is required.'
+  else if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug.trim())) fieldErrors.slug = 'Slug must use lowercase letters, numbers and single hyphens.'
+  return Object.values(fieldErrors).filter(Boolean).join(' ')
 }
 
 function buildBody(): AdminProductInput {
@@ -155,10 +157,10 @@ onMounted(initialize)
       <div v-if="successMessage" class="admin-message admin-message--success" role="status">{{ successMessage }}</div>
 
       <fieldset><legend>Core information</legend><div class="admin-form-grid">
-        <div class="admin-field"><label for="product-category">Category *</label><select id="product-category" v-model="form.categoryId" required><option value="">Select a category</option><option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}{{ category.published ? '' : ' (draft)' }}</option></select></div>
-        <div class="admin-field"><label for="product-sku">SKU *</label><input id="product-sku" v-model="form.sku" required maxlength="100"></div>
-        <div class="admin-field"><label for="product-name">Name *</label><input id="product-name" v-model="form.name" required maxlength="255"></div>
-        <div class="admin-field"><label for="product-slug">Slug *</label><input id="product-slug" v-model="form.slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxlength="180"></div>
+        <div class="admin-field"><label for="product-category">Category *</label><select id="product-category" v-model="form.categoryId" required :aria-invalid="Boolean(fieldErrors.categoryId)" aria-describedby="product-category-error"><option value="">Select a category</option><option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}{{ category.published ? '' : ' (draft)' }}</option></select><p v-if="fieldErrors.categoryId" id="product-category-error" class="admin-field-error">{{ fieldErrors.categoryId }}</p></div>
+        <div class="admin-field"><label for="product-sku">SKU *</label><input id="product-sku" v-model="form.sku" required maxlength="100" :aria-invalid="Boolean(fieldErrors.sku)" aria-describedby="product-sku-error"><p v-if="fieldErrors.sku" id="product-sku-error" class="admin-field-error">{{ fieldErrors.sku }}</p></div>
+        <div class="admin-field"><label for="product-name">Name *</label><input id="product-name" v-model="form.name" required maxlength="255" :aria-invalid="Boolean(fieldErrors.name)" aria-describedby="product-name-error"><p v-if="fieldErrors.name" id="product-name-error" class="admin-field-error">{{ fieldErrors.name }}</p></div>
+        <div class="admin-field"><label for="product-slug">Slug *</label><input id="product-slug" v-model="form.slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxlength="200" :aria-invalid="Boolean(fieldErrors.slug)" aria-describedby="product-slug-error"><p v-if="fieldErrors.slug" id="product-slug-error" class="admin-field-error">{{ fieldErrors.slug }}</p></div>
         <div class="admin-field admin-field--wide"><label for="product-summary">Summary</label><textarea id="product-summary" v-model="form.summary" rows="3" maxlength="1000" /></div>
         <div class="admin-field admin-field--wide"><label for="product-description">Description</label><textarea id="product-description" v-model="form.description" rows="8" /></div>
         <div class="admin-field"><label for="product-sort">Sort order</label><input id="product-sort" v-model.number="form.sortOrder" type="number"></div>
@@ -177,7 +179,7 @@ onMounted(initialize)
         <div class="admin-field admin-field--wide"><label for="gallery-upload">Gallery images (maximum 12)</label><input id="gallery-upload" type="file" accept="image/jpeg,image/png,image/webp" multiple :disabled="uploading.gallery || form.galleryImages.length >= 12" @change="uploadFile($event, 'PRODUCT_IMAGE', 'gallery')"><ol class="gallery-editor"><li v-for="(image, index) in form.galleryImages" :key="`${image}-${index}`"><a :href="image" target="_blank" rel="noopener">Image {{ index + 1 }}</a><div><button type="button" class="admin-link-button" :disabled="index === 0" :data-test="`gallery-up-${index}`" :aria-label="`Move image ${index + 1} up`" @click="moveGallery(index, -1)">Up</button><button type="button" class="admin-link-button" :disabled="index === form.galleryImages.length - 1" :data-test="`gallery-down-${index}`" :aria-label="`Move image ${index + 1} down`" @click="moveGallery(index, 1)">Down</button><button type="button" class="admin-link-button admin-link-button--danger" :aria-label="`Remove image ${index + 1}`" @click="form.galleryImages.splice(index, 1)">Remove</button></div></li></ol></div>
       </div></fieldset>
 
-      <fieldset><legend>Search metadata</legend><div class="admin-form-grid"><div class="admin-field"><label for="product-seo-title">SEO title</label><input id="product-seo-title" v-model="form.seoTitle" maxlength="255"></div><div class="admin-field"><label for="product-seo-description">SEO description</label><textarea id="product-seo-description" v-model="form.seoDescription" rows="3" maxlength="500" /></div></div></fieldset>
+      <fieldset><legend>Search metadata</legend><div class="admin-form-grid"><div class="admin-field"><label for="product-seo-title">SEO title</label><input id="product-seo-title" v-model="form.seoTitle" maxlength="255"></div><div class="admin-field"><label for="product-seo-description">SEO description</label><textarea id="product-seo-description" v-model="form.seoDescription" rows="3" maxlength="1000" /></div></div></fieldset>
       <div class="admin-actions"><button class="admin-button" type="submit" :disabled="saving || uploading.main || uploading.gallery || uploading.document">{{ saving ? 'Saving…' : 'Save product' }}</button><NuxtLink class="admin-button admin-button--secondary" to="/admin/products">Back to products</NuxtLink></div>
     </form>
   </section>

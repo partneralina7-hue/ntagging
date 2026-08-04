@@ -58,11 +58,14 @@ async function exportCsv() {
     // 下载只使用临时对象 URL，完成后立即释放，不把客户数据写入浏览器持久存储。
     if (blob instanceof Blob) {
       const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'inquiries.csv'
-      link.click()
-      URL.revokeObjectURL(url)
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'inquiries.csv'
+        link.click()
+      } finally {
+        URL.revokeObjectURL(url)
+      }
     }
   } catch (error: unknown) {
     errorMessage.value = (error as Error).message
