@@ -37,6 +37,9 @@ public class SecurityConfig {
         return http
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfRepository)
+                        // 匿名询盘不使用登录 Cookie，只忽略这个精确 POST；后台写接口继续强制 CSRF。
+                        .ignoringRequestMatchers(request -> HttpMethod.POST.matches(request.getMethod())
+                                && (request.getContextPath() + "/api/inquiries").equals(request.getRequestURI()))
                         // 接口返回值和 XSRF-TOKEN Cookie 原值都可直接放入默认 Header。
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 // 控制器完成 JSON 登录后会显式保存上下文，避免依赖已弃用的隐式持久化行为。
@@ -54,6 +57,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/categories").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/inquiries").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .build();

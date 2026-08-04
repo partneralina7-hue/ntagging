@@ -49,6 +49,19 @@ public class Category {
         // JPA 规范要求无参构造器；业务代码不应绕过 Repository 手工构造持久化实体。
     }
 
+    public Category(Category parent, String name, String slug, int sortOrder, boolean published) {
+        update(parent, name, slug, sortOrder, published);
+    }
+
+    /** 分类写入统一走该方法，避免创建和更新产生两套字段赋值规则。 */
+    public void update(Category parent, String name, String slug, int sortOrder, boolean published) {
+        this.parent = parent;
+        this.name = name;
+        this.slug = slug;
+        this.sortOrder = sortOrder;
+        this.published = published;
+    }
+
     public Long getId() {
         return id;
     }

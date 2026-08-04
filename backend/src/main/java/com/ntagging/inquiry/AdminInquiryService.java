@@ -1,0 +1,146 @@
+package com.ntagging.inquiry;
+
+import com.ntagging.catalog.product.Product;
+import com.ntagging.web.ApiException;
+import jakarta.persistence.criteria.JoinType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
+
+/** 后台询盘筛选、状态变更和 CSV 导出唯一业务入口。 */
+@Service
+public class AdminInquiryService {
+
+    private static final String[] CSV_HEADER = {
+            "publicNumber", "productSku", "productName", "name", "company", "country", "email",
+            "phone", "quantity", "message", "status", "internalNotes", "createdAt"
+    };
+
+    private final InquiryRepository inquiryRepository;
+
+    public AdminInquiryService(InquiryRepository inquiryRepository) {
+        this.inquiryRepository = inquiryRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public AdminInquiryPageResponse findAll(String status, String keyword, int page, int size) {
+        Page<Inquiry> inquiries = inquiryRepository.findAll(specification(status, keyword),
+                PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
+        return new AdminInquiryPageResponse(inquiries.getContent().stream().map(this::response).toList(),
+                inquiries.getTotalElements(), page, size, inquiries.getTotalPages());
+    }
+
+    @Transactional
+    public AdminInquiryResponse update(Long id, AdminInquiryUpdateRequest request) {
+        Inquiry inquiry = inquiryRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Inquiry not found."));
+        if (request == null) {
+            throw badRequest();
+        }
+        InquiryStatus status = parseStatus(request.status(), true);
+        String notes = trim(request.internalNotes());
+        if (notes != null && notes.length() > 5000) {
+            throw badRequest();
+        }
+        inquiry.updateHandling(status, notes);
+        return response(inquiryRepository.saveAndFlush(inquiry));
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] export(String status, String keyword) {
+        List<Inquiry> inquiries = inquiryRepository.findAll(specification(status, keyword),
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        StringBuilder csv = new StringBuilder();
+        appendRow(csv, CSV_HEADER);
+        for (Inquiry inquiry : inquiries) {
+            Product product = inquiry.getProduct();
+            appendRow(csv, new String[]{
+                    inquiry.getPublicNumber(), product == null ? null : product.getSku(),
+                    product == null ? null : product.getName(), inquiry.getName(), inquiry.getCompany(),
+                    inquiry.getCountry(), inquiry.getEmail(), inquiry.getPhone(), inquiry.getQuantity(),
+                    inquiry.getMessage(), inquiry.getStatus().name(), inquiry.getInternalNotes(),
+                    inquiry.getCreatedAt() == null ? null : inquiry.getCreatedAt().toString()
+            });
+        }
+        return csv.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private Specification<Inquiry> specification(String statusValue, String keywordValue) {
+        InquiryStatus status = parseStatus(statusValue, false);
+        String keyword = trim(keywordValue);
+        return (root, query, builder) -> {
+            if (!Long.class.equals(query.getResultType()) && !long.class.equals(query.getResultType())) {
+                root.fetch("product", JoinType.LEFT);
+                query.distinct(true);
+            }
+            var predicate = builder.conjunction();
+            if (status != null) {
+                predicate = builder.and(predicate, builder.equal(root.get("status"), status));
+            }
+            if (keyword != null) {
+                String pattern = "%" + escapeLike(keyword.toLowerCase(Locale.ROOT)) + "%";
+                predicate = builder.and(predicate, builder.or(
+                        builder.like(builder.lower(root.get("name")), pattern, '!'),
+                        builder.like(builder.lower(root.get("company")), pattern, '!'),
+                        builder.like(builder.lower(root.get("email")), pattern, '!'),
+                        builder.like(builder.lower(root.get("publicNumber")), pattern, '!')));
+            }
+            return predicate;
+        };
+    }
+
+    private InquiryStatus parseStatus(String value, boolean required) {
+        String normalized = trim(value);
+        if (normalized == null) {
+            if (required) {
+                throw badRequest();
+            }
+            return null;
+        }
+        try {
+            return InquiryStatus.valueOf(normalized.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw badRequest();
+        }
+    }
+
+    private void appendRow(StringBuilder csv, String[] fields) {
+        for (int index = 0; index < fields.length; index++) {
+            if (index > 0) {
+                csv.append(',');
+            }
+            csv.append(CsvEscaper.escape(fields[index]));
+        }
+        csv.append("\r\n");
+    }
+
+    private AdminInquiryResponse response(Inquiry inquiry) {
+        Product product = inquiry.getProduct();
+        return new AdminInquiryResponse(inquiry.getId().toString(), inquiry.getPublicNumber(),
+                product == null ? null : product.getId().toString(), product == null ? null : product.getSku(),
+                product == null ? null : product.getName(), inquiry.getName(), inquiry.getCompany(),
+                inquiry.getCountry(), inquiry.getEmail(), inquiry.getPhone(), inquiry.getQuantity(),
+                inquiry.getMessage(), inquiry.getStatus(), inquiry.getInternalNotes(), inquiry.getCreatedAt(),
+                inquiry.getUpdatedAt());
+    }
+
+    private String escapeLike(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+
+    private String trim(String value) {
+        return value == null || value.trim().isEmpty() ? null : value.trim();
+    }
+
+    private ApiException badRequest() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "Invalid inquiry update or filter.");
+    }
+}

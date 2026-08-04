@@ -8,6 +8,11 @@ spring:
     password: ${DB_PASSWORD}
   jpa:
     open-in-view: false
+  servlet:
+    multipart:
+      # 业务层仍按图片 8 MiB、PDF 20 MiB 精确限制；容器上限只需容纳最大合法请求。
+      max-file-size: 21MB
+      max-request-size: 22MB
 
 server:
   servlet:

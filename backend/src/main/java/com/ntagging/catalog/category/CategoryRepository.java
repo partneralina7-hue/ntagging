@@ -10,4 +10,10 @@ import java.util.List;
 public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     List<Category> findAllByPublishedTrueOrderBySortOrderAscNameAsc();
+
+    List<Category> findAllByOrderBySortOrderAscNameAscIdAsc();
+
+    boolean existsBySlugAndIdNot(String slug, Long id);
+
+    boolean existsByParentId(Long parentId);
 }

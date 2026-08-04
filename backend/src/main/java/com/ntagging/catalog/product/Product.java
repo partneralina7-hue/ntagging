@@ -94,6 +94,40 @@ public class Product {
         // 仅供 JPA 反射创建实体。
     }
 
+    public Product(
+            Category category, String sku, String name, String slug, String summary, String description,
+            String mainImageUrl, List<String> galleryImages, List<String> features,
+            Map<String, String> specifications, List<String> applications, String documentUrl,
+            boolean featured, int sortOrder, boolean published, String seoTitle, String seoDescription) {
+        update(category, sku, name, slug, summary, description, mainImageUrl, galleryImages, features,
+                specifications, applications, documentUrl, featured, sortOrder, published, seoTitle, seoDescription);
+    }
+
+    /** 商品创建和更新共享同一赋值入口，JSON 集合已由上层归一为非空不可变快照。 */
+    public void update(
+            Category category, String sku, String name, String slug, String summary, String description,
+            String mainImageUrl, List<String> galleryImages, List<String> features,
+            Map<String, String> specifications, List<String> applications, String documentUrl,
+            boolean featured, int sortOrder, boolean published, String seoTitle, String seoDescription) {
+        this.category = category;
+        this.sku = sku;
+        this.name = name;
+        this.slug = slug;
+        this.summary = summary;
+        this.description = description;
+        this.mainImageUrl = mainImageUrl;
+        this.galleryImages = galleryImages;
+        this.features = features;
+        this.specifications = specifications;
+        this.applications = applications;
+        this.documentUrl = documentUrl;
+        this.featured = featured;
+        this.sortOrder = sortOrder;
+        this.published = published;
+        this.seoTitle = seoTitle;
+        this.seoDescription = seoDescription;
+    }
+
     public Long getId() {
         return id;
     }
