@@ -18,9 +18,9 @@ export function buildWhatsAppUrl(context: WhatsAppContext = {}): string {
   const text = productName && sku && pageUrl
     ? `Hello ntagging, I am interested in ${productName} (SKU: ${sku}). Page: ${pageUrl}`
     : 'Hello ntagging, I would like to discuss a product sourcing inquiry.'
-  const query = new URLSearchParams({ phone: WHATSAPP_NUMBER, text })
-
-  return `${WHATSAPP_ENDPOINT}?${query.toString()}`
+  // WhatsApp 对消息采用明确的 encodeURIComponent 百分号编码；不能依赖
+  // URLSearchParams 将空格转换为 `+`，否则原始查询不满足外部联系链接契约。
+  return `${WHATSAPP_ENDPOINT}?phone=${WHATSAPP_NUMBER}&text=${encodeURIComponent(text)}`
 }
 
 export function useContact() {

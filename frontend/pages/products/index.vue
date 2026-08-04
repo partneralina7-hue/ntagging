@@ -20,7 +20,12 @@ const filters = computed<Filters>(() => {
 const { data: productPage, error, status, refresh } = await useAsyncData(
   'public-products', () => catalog.getProducts(filters.value), { watch: [() => route.fullPath] }
 )
-const { data: categories } = await useAsyncData('public-product-categories', () => catalog.getCategories(), { default: () => [] })
+const {
+  data: categories,
+  error: categoryError,
+  status: categoryStatus,
+  refresh: refreshCategories
+} = await useAsyncData('public-product-categories', () => catalog.getCategories(), { default: () => [] })
 
 function applyFilters(next: Filters) {
   const query: Record<string, string> = {}
@@ -46,7 +51,17 @@ useSeoMeta({ title: 'Products | ntagging', description: 'Browse published electr
   <div>
     <section class="page-hero page-hero--compact"><div class="container"><div class="eyebrow">Product catalog</div><h1>Products for identification and connected applications</h1><p>Filter the published catalog, then open a product to review its available information and start an inquiry.</p></div></section>
     <section class="section"><div class="container">
-      <ProductFilters :categories="categories ?? []" :initial="filters" @apply="applyFilters" />
+      <div v-if="categoryError" class="error-state error-state--compact" role="alert" data-testid="category-error">
+        <p>We could not load product categories. Keyword and application filters are still available.</p>
+        <button class="button button--small" type="button" @click="refreshCategories">Retry categories</button>
+      </div>
+      <ProductFilters
+        :categories="categories ?? []"
+        :initial="filters"
+        :categories-loading="categoryStatus === 'pending'"
+        :categories-unavailable="Boolean(categoryError)"
+        @apply="applyFilters"
+      />
       <div v-if="status === 'pending'" class="loading-state" role="status">Loading products…</div>
       <div v-else-if="error" class="error-state" role="alert"><p>We could not load products. Please check your connection and try again.</p><button class="button button--small" type="button" @click="refresh">Retry</button></div>
       <template v-else-if="productPage?.records.length">

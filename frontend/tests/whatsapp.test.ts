@@ -27,4 +27,20 @@ describe('buildWhatsAppUrl', () => {
     expect(url.searchParams.getAll('phone')).toEqual(['8618175653911'])
     expect(url.searchParams.getAll('text')).toHaveLength(1)
   })
+
+  it('显式使用百分号编码，空格和特殊字符不改变原始查询结构', () => {
+    const rawUrl = buildWhatsAppUrl({
+      productName: 'RFID & Tag +',
+      sku: 'A?B#1',
+      pageUrl: 'https://ntagging.com/products/rfid?ref=a+b&source=c#details'
+    })
+    const rawQuery = rawUrl.slice(rawUrl.indexOf('?') + 1)
+
+    expect(rawQuery).toContain('text=Hello%20ntagging%2C%20I%20am%20interested')
+    expect(rawQuery).toContain('%26')
+    expect(rawQuery).toContain('%3F')
+    expect(rawQuery).toContain('%23')
+    expect(rawQuery).toContain('%2B')
+    expect(rawQuery).not.toContain('+')
+  })
 })

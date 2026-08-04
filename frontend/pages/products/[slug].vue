@@ -4,15 +4,32 @@ import ProductCard from '../../components/catalog/ProductCard.vue'
 import ProductImage from '../../components/catalog/ProductImage.vue'
 import { buildWhatsAppUrl } from '../../composables/useContact'
 import { useCatalogService } from '../../services/catalog'
+import { toProductRouteError } from '../../utils/productPageError'
 
 const route = useRoute()
 const requestUrl = useRequestURL()
 const catalog = useCatalogService()
 const slug = computed(() => String(route.params.slug ?? ''))
+const productKey = computed(() => `product-${slug.value}`)
 const { data: product, error, status, refresh } = await useAsyncData(
-  `product-${slug.value}`, () => catalog.getProduct(slug.value), { watch: [slug] }
+  productKey, () => catalog.getProduct(slug.value)
 )
-const { data: relatedPage } = await useAsyncData(`related-${slug.value}`, async () => {
+// useAsyncData 会把 handler 异常放入 error ref；SSR 必须在页面 setup 阶段重新抛出，
+// 才能让 Nitro 返回真实 HTTP 404，而不是渲染一个状态为 200 的错误块。
+const initialRouteError = toProductRouteError(error.value)
+if (initialRouteError) throw initialRouteError
+watch(error, (value) => {
+  const routeError = toProductRouteError(value)
+  if (routeError) showError(routeError)
+})
+
+const relatedKey = computed(() => `related-${product.value?.id ?? slug.value}`)
+const {
+  data: relatedPage,
+  error: relatedError,
+  status: relatedStatus,
+  refresh: refreshRelated
+} = await useAsyncData(relatedKey, async () => {
   if (!product.value) return { records: [], total: 0, page: 0, size: 4, totalPages: 0 }
   return catalog.getProducts({ category: product.value.categorySlug, page: 0, size: 4 })
 })
@@ -32,7 +49,7 @@ useSeoMeta({
 <template>
   <div>
     <div v-if="status === 'pending'" class="container loading-state loading-state--page" role="status">Loading product details…</div>
-    <div v-else-if="error || !product" class="container error-state error-state--page" role="alert"><h1>Product information is unavailable</h1><p>We could not load this product. It may no longer be published.</p><div><button class="button button--small" type="button" @click="refresh">Retry</button> <NuxtLink class="button button--ghost button--small" to="/products">Back to products</NuxtLink></div></div>
+    <div v-else-if="error || !product" class="container error-state error-state--page" role="alert" data-testid="product-error"><h1>Product information is temporarily unavailable</h1><p>We are temporarily unable to load this product. Please try again.</p><div><button class="button button--small" type="button" @click="refresh">Retry</button> <NuxtLink class="button button--ghost button--small" to="/products">Back to products</NuxtLink></div></div>
     <template v-else>
       <section class="product-detail"><div class="container">
         <nav class="breadcrumbs" aria-label="Breadcrumb"><NuxtLink to="/">Home</NuxtLink><span aria-hidden="true">/</span><NuxtLink to="/products">Products</NuxtLink><span aria-hidden="true">/</span><span aria-current="page">{{ product.name }}</span></nav>
@@ -58,7 +75,11 @@ useSeoMeta({
         </div>
       </div></section>
 
-      <section v-if="relatedProducts.length" class="section"><div class="container"><div class="section-heading"><div><div class="eyebrow">More to explore</div><h2>Related products</h2></div></div><div class="product-grid"><ProductCard v-for="item in relatedProducts" :key="item.id" :product="item" /></div></div></section>
+      <section v-if="relatedStatus === 'pending' || relatedError || relatedProducts.length" class="section"><div class="container"><div class="section-heading"><div><div class="eyebrow">More to explore</div><h2>Related products</h2></div></div>
+        <div v-if="relatedStatus === 'pending'" class="loading-state" role="status">Loading related products…</div>
+        <div v-else-if="relatedError" class="error-state error-state--compact" role="alert" data-testid="related-error"><p>We could not load related products. The main product information remains available.</p><button class="button button--small" type="button" @click="refreshRelated">Retry related products</button></div>
+        <div v-else class="product-grid"><ProductCard v-for="item in relatedProducts" :key="item.id" :product="item" /></div>
+      </div></section>
       <section id="product-inquiry" class="section section--inquiry"><div class="container"><InquiryForm :product-id="product.id" :product-name="product.name" /></div></section>
     </template>
   </div>

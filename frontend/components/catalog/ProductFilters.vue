@@ -4,6 +4,8 @@ import type { Category, ProductFilters } from '../../types/catalog'
 const props = defineProps<{
   categories: Category[]
   initial: ProductFilters
+  categoriesLoading?: boolean
+  categoriesUnavailable?: boolean
 }>()
 const emit = defineEmits<{ apply: [filters: ProductFilters] }>()
 
@@ -41,8 +43,10 @@ function reset() {
     </div>
     <div class="field">
       <label for="product-category">Category</label>
-      <select id="product-category" v-model="category">
-        <option value="">All categories</option>
+      <select id="product-category" v-model="category" :disabled="categoriesLoading || categoriesUnavailable">
+        <option v-if="categoriesUnavailable" value="">Categories unavailable</option>
+        <option v-else-if="categoriesLoading" value="">Loading categories…</option>
+        <option v-else value="">All categories</option>
         <option v-for="item in categories" :key="item.id" :value="item.slug">{{ item.name }}</option>
       </select>
     </div>

@@ -1,7 +1,7 @@
 // @vitest-environment nuxt
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { clearNuxtData } from '#app'
-import { enableAutoUnmount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import HomePage from '../pages/index.vue'
@@ -9,6 +9,7 @@ import ProductsPage from '../pages/products/index.vue'
 import ProductDetailPage from '../pages/products/[slug].vue'
 import AboutPage from '../pages/about.vue'
 import ContactPage from '../pages/contact.vue'
+import { toProductRouteError } from '../utils/productPageError'
 
 const { routeState } = vi.hoisted(() => ({
   routeState: {
@@ -104,6 +105,21 @@ describe('英文公共页面', () => {
     expect(wrapper.get('.error-state button').text()).toContain('Retry')
   })
 
+  it('分类 API 失败显示独立错误和 Retry，同时保留已加载的商品', async () => {
+    routeState.fullPath = '/products'
+    getCategories.mockRejectedValueOnce(new Error('category network unavailable')).mockResolvedValueOnce(categories)
+    const wrapper = await mountSuspended(ProductsPage)
+
+    expect(wrapper.text()).toContain('RFID Project Tag')
+    expect(wrapper.get('[data-testid="category-error"][role="alert"]').text()).toContain('could not load product categories')
+    expect(wrapper.get('[data-testid="category-error"] button').text()).toBe('Retry categories')
+
+    await wrapper.get('[data-testid="category-error"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="category-error"]').exists()).toBe(false)
+    expect(wrapper.get('#product-category').text()).toContain('RFID Products')
+  })
+
   it('空目录显示真实空状态与联系入口且不硬编码商品', async () => {
     routeState.fullPath = '/products'
     getProducts.mockResolvedValue({ records: [], total: 0, page: 0, size: 12, totalPages: 0 })
@@ -133,6 +149,43 @@ describe('英文公共页面', () => {
     expect(whatsapp.searchParams.get('text')).toContain('RFID Project Tag (SKU: RF-101)')
     expect(whatsapp.searchParams.get('text')).toContain('/products/rfid-project-tag')
     expect(wrapper.text()).not.toMatch(/\$|add to cart|buy now/i)
+  })
+
+  it('相关推荐 API 失败显示独立错误并可重试，不隐藏主商品', async () => {
+    routeState.params = { slug: 'rfid-project-tag' }
+    routeState.fullPath = '/products/rfid-project-tag'
+    getProducts.mockRejectedValueOnce(new Error('related network unavailable')).mockResolvedValueOnce({
+      records: [{ ...product, id: '9007199254740994', name: 'RFID Related Tag', slug: 'rfid-related-tag' }],
+      total: 1, page: 0, size: 4, totalPages: 1
+    })
+    const wrapper = await mountSuspended(ProductDetailPage)
+
+    expect(wrapper.get('h1').text()).toBe('RFID Project Tag')
+    expect(wrapper.get('[data-testid="related-error"][role="alert"]').text()).toContain('could not load related products')
+    await wrapper.get('[data-testid="related-error"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="related-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('RFID Related Tag')
+  })
+
+  it('商品详情 setup 边界只把后端 404 转换为真实 Nuxt 404 错误', () => {
+    expect(toProductRouteError({ statusCode: 404, message: 'Not Found' })).toMatchObject({
+      statusCode: 404,
+      statusMessage: 'Product not found'
+    })
+    expect(toProductRouteError({ statusCode: 503, message: 'Unavailable' })).toBeNull()
+  })
+
+  it('商品详情 5xx 保留可恢复错误和 Retry，且不暗示商品已下架', async () => {
+    routeState.params = { slug: 'rfid-project-tag' }
+    routeState.fullPath = '/products/rfid-project-tag'
+    getProduct.mockRejectedValue({ statusCode: 503, message: 'Unavailable' })
+    const wrapper = await mountSuspended(ProductDetailPage)
+
+    const errorState = wrapper.get('[data-testid="product-error"][role="alert"]')
+    expect(errorState.text()).toContain('temporarily unable to load this product')
+    expect(errorState.text()).not.toMatch(/no longer|unpublished|removed/i)
+    expect(errorState.get('button').text()).toBe('Retry')
   })
 
   it('About 只陈述已确认范围，不出现工厂、认证或未经确认数字', async () => {
