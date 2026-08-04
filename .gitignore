@@ -1,0 +1,57 @@
+# Build
+**/target/
+**/out/
+**/build/
+**/dist/
+*.class
+*.jar
+*.war
+
+# Frontend dependencies and outputs
+*node_modules/
+*coverage/
+*.next/
+*.nuxt/
+*.turbo/
+*.cache/
+*.parcel-cache/
+
+# IDE
+*.idea/
+*.vscode/
+*.iml
+*.iws
+*.ipr
+.project
+.classpath
+*.settings/
+.agents/
+.history/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+*logs/
+
+# Backend runtime files
+# 开发环境上传的商品图片和资料不能进入版本控制。
+backend/storage/
+
+# Temp
+*.tmp
+*.bak
+*.swp
+*tmp/
+*temp/
+
+# Codex isolated development worktrees
+.worktrees/
+
+# 子代理驱动开发的临时进度台账与审查包
+.superpowers/
+
+AGENTS.md
+CLAUDE.md
