@@ -5,6 +5,10 @@ import { defineNuxtConfig } from 'nuxt/config'
  */
 export default defineNuxtConfig({
   ssr: true,
+  routeRules: {
+    // 管理页面依赖浏览器 HttpOnly Session；关闭 SSR 避免服务端错误转发或遗漏管理员 Cookie。
+    '/admin/**': { ssr: false }
+  },
   css: ['~/assets/css/main.css'],
   app: {
     head: {

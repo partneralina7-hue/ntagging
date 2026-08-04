@@ -1,0 +1,95 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  AdminApiError,
+  createAdminService,
+  resetAdminCsrfToken,
+  safeAdminRedirect
+} from '../services/admin'
+
+describe('后台管理服务', () => {
+  beforeEach(() => resetAdminCsrfToken())
+
+  it('登录前取得 CSRF，并以凭据 Cookie 完成登录和会话重读', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'csrf-1' })
+      .mockResolvedValueOnce({ username: 'admin' })
+      .mockResolvedValueOnce({ username: 'admin' })
+    const admin = createAdminService(fetcher, '/api')
+
+    await expect(admin.login({ username: 'admin', password: 'not-persisted' })).resolves.toEqual({ username: 'admin' })
+
+    expect(fetcher.mock.calls[0]).toEqual(['/admin/auth/csrf', expect.objectContaining({ method: 'GET', credentials: 'include' })])
+    expect(fetcher.mock.calls[1]).toEqual(['/admin/auth/login', expect.objectContaining({
+      method: 'POST', credentials: 'include', headers: { 'X-XSRF-TOKEN': 'csrf-1' },
+      body: { username: 'admin', password: 'not-persisted' }
+    })])
+    expect(fetcher.mock.calls[2]).toEqual(['/admin/auth/session', expect.objectContaining({ method: 'GET', credentials: 'include' })])
+  })
+
+  it('所有写请求复用内存 CSRF，查询由 URLSearchParams 编码且 ID 保持字符串', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'csrf-write' })
+      .mockResolvedValueOnce({ id: '9007199254740993' })
+      .mockResolvedValueOnce({ records: [], total: 0, page: 0, size: 20, totalPages: 0 })
+    const admin = createAdminService(fetcher, '/api')
+
+    await admin.createCategory({ parentId: null, name: 'RFID & NFC', slug: 'rfid-nfc', sortOrder: 2, published: true })
+    await admin.getProducts({ keyword: 'tag + sensor?', categoryId: '9007199254740993', published: false, page: 0, size: 20 })
+
+    expect(fetcher.mock.calls[1]).toEqual(['/admin/categories', expect.objectContaining({
+      method: 'POST', credentials: 'include', headers: { 'X-XSRF-TOKEN': 'csrf-write' }
+    })])
+    const query = fetcher.mock.calls[2]?.[1]?.query as URLSearchParams
+    expect(query.get('keyword')).toBe('tag + sensor?')
+    expect(query.get('categoryId')).toBe('9007199254740993')
+    expect(query.get('published')).toBe('false')
+  })
+
+  it('上传传递固定 purpose，CSV 使用认证 Blob 请求', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'csrf-upload' })
+      .mockResolvedValueOnce({ url: '/uploads/products/image.webp' })
+      .mockResolvedValueOnce(new Blob(['publicNumber,status'], { type: 'text/csv' }))
+    const admin = createAdminService(fetcher, '/api')
+    const image = new File(['image'], 'tag.webp', { type: 'image/webp' })
+
+    await admin.upload(image, 'PRODUCT_IMAGE')
+    await admin.exportInquiries({ status: 'NEW', keyword: 'Buyer & Co' })
+
+    const formData = fetcher.mock.calls[1]?.[1]?.body as FormData
+    expect(formData.get('purpose')).toBe('PRODUCT_IMAGE')
+    expect(formData.get('file')).toBe(image)
+    expect(fetcher.mock.calls[2]?.[0]).toBe('/admin/inquiries/export.csv')
+    expect(fetcher.mock.calls[2]?.[1]).toEqual(expect.objectContaining({ credentials: 'include', responseType: 'blob' }))
+  })
+
+  it.each([
+    [401, 'Your session has expired.'],
+    [409, 'Slug already exists.'],
+    [429, 'Too many requests. Please try again later.']
+  ])('把 %s 响应映射为可展示错误', async (statusCode, message) => {
+    const fetcher = vi.fn().mockRejectedValue({ statusCode, data: { message: statusCode === 409 ? message : 'internal' } })
+    const admin = createAdminService(fetcher, '/api')
+    await expect(admin.getCategories()).rejects.toMatchObject<Partial<AdminApiError>>({ statusCode, message })
+  })
+
+  it('退出无论请求结果都清除 CSRF，下一次写请求重新获取', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'first' })
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'second' })
+      .mockResolvedValueOnce({ id: '2' })
+    const admin = createAdminService(fetcher, '/api')
+    await admin.logout()
+    await admin.createCategory({ parentId: null, name: 'Tags', slug: 'tags', sortOrder: 0, published: true })
+    expect(fetcher.mock.calls.filter(call => call[0] === '/admin/auth/csrf')).toHaveLength(2)
+  })
+
+  it('只接受单斜杠开头的安全站内重定向', () => {
+    expect(safeAdminRedirect('/admin/products?published=true')).toBe('/admin/products?published=true')
+    expect(safeAdminRedirect('//evil.example')).toBe('/admin')
+    expect(safeAdminRedirect('https://evil.example')).toBe('/admin')
+    expect(safeAdminRedirect(undefined)).toBe('/admin')
+  })
+})
