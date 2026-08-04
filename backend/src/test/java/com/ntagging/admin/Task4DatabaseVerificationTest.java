@@ -10,7 +10,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 交付门禁：共享 SIT 仍只有四张业务表，且没有本任务随机测试数据。 */
+/** 交付门禁：共享 SIT 仍只有四张业务表；各 fixture 自行精确验证自己的随机批次零残留。 */
 @SpringBootTest
 @ActiveProfiles("test")
 class Task4DatabaseVerificationTest {
@@ -19,7 +19,7 @@ class Task4DatabaseVerificationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void schemaAndTaskFourResidueRemainClean() {
+    void schemaStillContainsOnlyTheFourApprovedBusinessTables() {
         List<String> tables = jdbcTemplate.queryForList("""
                         SELECT table_name
                         FROM information_schema.tables
@@ -30,16 +30,5 @@ class Task4DatabaseVerificationTest {
         assertThat(tables).containsExactlyInAnyOrder(
                 "admin_users", "flyway_schema_history", "inquiries", "product_categories", "products");
 
-        assertThat(count("admin_users", "username", "codex=_t4=_%")).isZero();
-        assertThat(count("products", "sku", "codex=_t4=_%")).isZero();
-        assertThat(count("inquiries", "name", "codex=_t4=_%")).isZero();
-        assertThat(count("product_categories", "slug", "codex-t4-%")).isZero();
-    }
-
-    private int count(String table, String column, String pattern) {
-        // 表名与列名仅由本测试内固定常量提供；测试数据模式使用参数绑定和显式转义。
-        return jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM " + table + " WHERE " + column + " LIKE ? ESCAPE '='",
-                Integer.class, pattern);
     }
 }

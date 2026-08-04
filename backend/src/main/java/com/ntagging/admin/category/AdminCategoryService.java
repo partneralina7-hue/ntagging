@@ -33,6 +33,7 @@ public class AdminCategoryService {
 
     @Transactional
     public AdminCategoryResponse create(AdminCategoryRequest request) {
+        lockCategoryStructure();
         Normalized normalized = normalize(request);
         if (categoryRepository.existsBySlugAndIdNot(normalized.slug(), -1L)) {
             throw new ApiException(HttpStatus.CONFLICT, "Category slug already exists.");
@@ -44,18 +45,25 @@ public class AdminCategoryService {
 
     @Transactional
     public AdminCategoryResponse update(Long id, AdminCategoryRequest request) {
+        lockCategoryStructure();
         Category category = requireCategory(id);
         Normalized normalized = normalize(request);
         if (categoryRepository.existsBySlugAndIdNot(normalized.slug(), id)) {
             throw new ApiException(HttpStatus.CONFLICT, "Category slug already exists.");
         }
         Category parent = resolveParent(normalized.parentId(), category, normalized.published());
+        if (category.isPublished() && !normalized.published()
+                && categoryRepository.existsByParentIdAndPublishedTrue(id)) {
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "Published child categories must be unpublished first.");
+        }
         category.update(parent, normalized.name(), normalized.slug(), normalized.sortOrder(), normalized.published());
         return response(categoryRepository.saveAndFlush(category));
     }
 
     @Transactional
     public void delete(Long id) {
+        lockCategoryStructure();
         Category category = requireCategory(id);
         if (categoryRepository.existsByParentId(id) || productRepository.existsByCategoryId(id)) {
             throw new ApiException(HttpStatus.CONFLICT, "Category is still referenced.");
@@ -80,11 +88,16 @@ public class AdminCategoryService {
         Category cursor = parent;
         while (cursor != null) {
             if (current != null && current.getId().equals(cursor.getId())) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Category hierarchy cannot contain a cycle.");
+                throw new ApiException(HttpStatus.CONFLICT, "Category hierarchy cannot contain a cycle.");
             }
             cursor = cursor.getParent();
         }
         return parent;
+    }
+
+    private void lockCategoryStructure() {
+        // 必须在读取待修改分类及其父链之前加锁；否则等待方仍可能使用锁前读取的旧快照。
+        categoryRepository.lockAllForStructureChange();
     }
 
     private Category requireCategory(Long id) {

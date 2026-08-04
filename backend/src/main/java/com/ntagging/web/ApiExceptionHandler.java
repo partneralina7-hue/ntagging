@@ -2,6 +2,7 @@ package com.ntagging.web;
 
 import com.ntagging.security.dto.ErrorResponse;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -26,6 +27,12 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse("Resource conflict."));
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handlePessimisticLock(PessimisticLockingFailureException exception) {
+        // 并发结构写入在数据库发生锁超时或死锁时属于资源冲突，不能泄漏为不稳定的 500。
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse("Resource conflict."));
     }
 

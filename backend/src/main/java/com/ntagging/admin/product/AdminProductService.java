@@ -42,8 +42,11 @@ public class AdminProductService {
         Long parsedCategoryId = parseId(categoryId, false);
         String normalizedKeyword = trim(keyword);
         Specification<Product> specification = (root, query, builder) -> {
-            root.fetch("category", JoinType.INNER);
-            query.distinct(true);
+            // Spring Data 在需要总页数时会复用 Specification 生成 COUNT 查询；COUNT 不能带 fetch join。
+            if (!Long.class.equals(query.getResultType()) && !long.class.equals(query.getResultType())) {
+                root.fetch("category", JoinType.INNER);
+                query.distinct(true);
+            }
             var predicate = builder.conjunction();
             if (parsedCategoryId != null) {
                 predicate = builder.and(predicate, builder.equal(root.get("category").get("id"), parsedCategoryId));
@@ -174,6 +177,9 @@ public class AdminProductService {
         String normalized = trim(value);
         if (normalized == null) {
             return null;
+        }
+        if (normalized.length() > 2048) {
+            throw badRequest();
         }
         if (normalized.contains("\\") || normalized.contains("..")) {
             throw badRequest();

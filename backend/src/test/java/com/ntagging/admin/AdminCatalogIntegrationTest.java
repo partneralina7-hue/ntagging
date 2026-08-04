@@ -19,6 +19,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -81,13 +86,24 @@ class AdminCatalogIntegrationTest {
                             .content(categoryJson(null, "Duplicate", "  " + fixture.slug("ROOT").toUpperCase() + "  ", 0, false)))
                     .andExpect(status().isConflict());
 
+            // 不能停用仍承载已发布直接子分类的父级，否则公共目录会暴露指向隐藏父级的分类。
+            mockMvc.perform(put("/api/admin/categories/{id}", rootId)
+                            .session(client.session()).cookie(client.csrf().cookie())
+                            .header(client.csrf().headerName(), client.csrf().token())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(categoryJson(null, "Root", fixture.slug("root"), 2, false)))
+                    .andExpect(status().isConflict());
+            String publicCategories = mockMvc.perform(get("/api/categories"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat(publicCategories).contains(fixture.slug("root"), fixture.slug("child"));
+
             // 根分类改挂到自己的子分类会形成环，必须在 Service 中拒绝。
             mockMvc.perform(put("/api/admin/categories/{id}", rootId)
                             .session(client.session()).cookie(client.csrf().cookie())
                             .header(client.csrf().headerName(), client.csrf().token())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(categoryJson(childId, "Root", fixture.slug("root"), 2, true)))
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isConflict());
 
             mockMvc.perform(delete("/api/admin/categories/{id}", rootId)
                             .session(client.session()).cookie(client.csrf().cookie())
@@ -111,6 +127,43 @@ class AdminCatalogIntegrationTest {
     }
 
     @Test
+    void concurrentCrossParentUpdatesAreSerializedAndCannotCommitACycle() throws Exception {
+        withFixture(fixture -> {
+            AuthenticatedClient firstClient = login(fixture);
+            AuthenticatedClient secondClient = login(fixture);
+            String firstId = createCategory(firstClient, null, "First", fixture.slug("concurrent-first"), 0, true);
+            String secondId = createCategory(firstClient, null, "Second", fixture.slug("concurrent-second"), 0, true);
+
+            CyclicBarrier startBarrier = new CyclicBarrier(2);
+            ExecutorService executor = Executors.newFixedThreadPool(2);
+            try {
+                Future<Integer> firstUpdate = executor.submit(() -> {
+                    startBarrier.await(10, TimeUnit.SECONDS);
+                    return updateCategoryStatus(firstClient, firstId, secondId, "First",
+                            fixture.slug("concurrent-first"));
+                });
+                Future<Integer> secondUpdate = executor.submit(() -> {
+                    startBarrier.await(10, TimeUnit.SECONDS);
+                    return updateCategoryStatus(secondClient, secondId, firstId, "Second",
+                            fixture.slug("concurrent-second"));
+                });
+
+                assertThat(List.of(firstUpdate.get(30, TimeUnit.SECONDS), secondUpdate.get(30, TimeUnit.SECONDS)))
+                        .containsExactlyInAnyOrder(200, 409);
+                Long firstParent = jdbcTemplate.queryForObject(
+                        "SELECT parent_id FROM product_categories WHERE id = ?", Long.class, Long.valueOf(firstId));
+                Long secondParent = jdbcTemplate.queryForObject(
+                        "SELECT parent_id FROM product_categories WHERE id = ?", Long.class, Long.valueOf(secondId));
+                assertThat(firstParent != null && firstParent.equals(Long.valueOf(secondId))
+                        && secondParent != null && secondParent.equals(Long.valueOf(firstId))).isFalse();
+            } finally {
+                executor.shutdownNow();
+                assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+            }
+        });
+    }
+
+    @Test
     void productCrudValidatesJsonUrlsFiltersAndKeepsInquiryWhenProductDeleted() throws Exception {
         withFixture(fixture -> {
             AuthenticatedClient client = login(fixture);
@@ -128,6 +181,28 @@ class AdminCatalogIntegrationTest {
             updateCategory(client, draftCategoryId, null, "Published products",
                     fixture.slug("draft-products"), 0, true);
             String productId = createProduct(client, product);
+            Map<String, Object> secondProduct = new LinkedHashMap<>(product);
+            secondProduct.put("sku", fixture.prefix() + "_SECOND");
+            secondProduct.put("slug", fixture.slug("second-product"));
+            createProduct(client, secondProduct);
+            Map<String, Object> thirdProduct = new LinkedHashMap<>(product);
+            thirdProduct.put("sku", fixture.prefix() + "_THIRD");
+            thirdProduct.put("slug", fixture.slug("third-product"));
+            createProduct(client, thirdProduct);
+
+            mockMvc.perform(get("/api/admin/products")
+                            .session(client.session()).param("categoryId", draftCategoryId)
+                            .param("page", "0").param("size", "2"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.total").value(3))
+                    .andExpect(jsonPath("$.totalPages").value(2))
+                    .andExpect(jsonPath("$.records.length()").value(2));
+            mockMvc.perform(get("/api/admin/products")
+                            .session(client.session()).param("categoryId", draftCategoryId)
+                            .param("page", "1").param("size", "2"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.total").value(3))
+                    .andExpect(jsonPath("$.records.length()").value(1));
 
             mockMvc.perform(get("/api/admin/products/{id}", productId).session(client.session()))
                     .andExpect(status().isOk())
@@ -182,6 +257,17 @@ class AdminCatalogIntegrationTest {
                             .header(client.csrf().headerName(), client.csrf().token())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(unsafe)))
+                    .andExpect(status().isBadRequest());
+
+            Map<String, Object> oversizedUrl = new LinkedHashMap<>(product);
+            oversizedUrl.put("sku", fixture.prefix() + "_LONG_URL");
+            oversizedUrl.put("slug", fixture.slug("long-url"));
+            oversizedUrl.put("mainImageUrl", "https://example.com/" + "a".repeat(2048));
+            mockMvc.perform(post("/api/admin/products")
+                            .session(client.session()).cookie(client.csrf().cookie())
+                            .header(client.csrf().headerName(), client.csrf().token())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(oversizedUrl)))
                     .andExpect(status().isBadRequest());
 
             Map<String, Object> encodedTraversal = new LinkedHashMap<>(product);
@@ -276,6 +362,16 @@ class AdminCatalogIntegrationTest {
                 .andExpect(status().isOk());
     }
 
+    private int updateCategoryStatus(
+            AuthenticatedClient client, String id, String parentId, String name, String slug) throws Exception {
+        return mockMvc.perform(put("/api/admin/categories/{id}", id)
+                        .session(client.session()).cookie(client.csrf().cookie())
+                        .header(client.csrf().headerName(), client.csrf().token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(categoryJson(parentId, name, slug, 0, true)))
+                .andReturn().getResponse().getStatus();
+    }
+
     private void deleteCategory(AuthenticatedClient client, String id) throws Exception {
         mockMvc.perform(delete("/api/admin/categories/{id}", id)
                         .session(client.session()).cookie(client.csrf().cookie())
@@ -347,6 +443,8 @@ class AdminCatalogIntegrationTest {
         String categoryPattern = escapeLike(fixture.slugPrefix()) + "%";
         jdbcTemplate.update("DELETE FROM inquiries WHERE public_number LIKE ? ESCAPE '='", inquiryPattern);
         jdbcTemplate.update("DELETE FROM products WHERE sku LIKE ? ESCAPE '='", productPattern);
+        // RED 阶段若两个并发更新都提交形成环，先精确解除本 fixture 的父引用才能安全清理。
+        jdbcTemplate.update("UPDATE product_categories SET parent_id = NULL WHERE slug LIKE ? ESCAPE '='", categoryPattern);
         jdbcTemplate.update("DELETE FROM product_categories WHERE slug LIKE ? ESCAPE '='", categoryPattern);
         jdbcTemplate.update("DELETE FROM admin_users WHERE username = ?", fixture.username());
 
