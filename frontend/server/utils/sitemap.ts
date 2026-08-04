@@ -3,7 +3,15 @@ import { createError } from 'h3'
 
 interface ProductPage {
   records: Array<{ slug: string }>
+  total: number
   page: number
+  size: number
+  totalPages: number
+}
+
+interface PaginationExpectation {
+  total: number
+  size: number
   totalPages: number
 }
 
@@ -14,22 +22,43 @@ const PAGE_SIZE = 48
 const MAX_PAGES = 1_000
 const MAX_SITEMAP_URLS = 50_000
 
-function validateProductPage(response: unknown, requestedPage: number, expectedTotalPages: number | null): ProductPage {
+function validateProductPage(
+  response: unknown,
+  requestedPage: number,
+  expected: PaginationExpectation | null
+): ProductPage {
   if (!response || typeof response !== 'object') {
     throw new Error('Catalog returned an invalid page.')
   }
   const page = response as Partial<ProductPage>
+  const calculatedTotalPages = Number.isSafeInteger(page.total) && page.total! >= 0
+    ? Math.ceil(page.total! / PAGE_SIZE)
+    : -1
   if (!Array.isArray(page.records)
+    || !Number.isSafeInteger(page.total)
+    || page.total! < 0
     || !Number.isInteger(page.page)
     || page.page !== requestedPage
+    || page.size !== PAGE_SIZE
     || !Number.isFinite(page.totalPages)
     || !Number.isInteger(page.totalPages)
     || page.totalPages! < 0
     || page.totalPages! > MAX_PAGES
-    || (expectedTotalPages !== null && page.totalPages !== expectedTotalPages)
-    || page.records.length > PAGE_SIZE
-    || (page.totalPages === 0 && page.records.length > 0)) {
+    || page.totalPages !== calculatedTotalPages
+    || (expected !== null && (
+      page.total !== expected.total
+      || page.size !== expected.size
+      || page.totalPages !== expected.totalPages
+    ))) {
     throw new Error('Catalog pagination metadata is invalid or changed during traversal.')
+  }
+  const expectedRecordCount = page.total === 0
+    ? 0
+    : page.page === page.totalPages! - 1
+      ? page.total - page.page! * PAGE_SIZE
+      : PAGE_SIZE
+  if (page.records.length !== expectedRecordCount) {
+    throw new Error('Catalog page record count does not match its pagination metadata.')
   }
   if (page.records.some(product => !product || typeof product.slug !== 'string' || !product.slug.trim())) {
     throw new Error('Catalog returned an invalid product slug.')
@@ -40,17 +69,27 @@ function validateProductPage(response: unknown, requestedPage: number, expectedT
 /** 目录分页大小锁定为后端允许的最大值 48，直到消费完响应声明的全部页。 */
 export async function fetchPublishedProductSlugs(fetcher: CatalogFetcher, apiBaseInternal: string): Promise<string[]> {
   const slugs: string[] = []
+  const uniqueSlugs = new Set<string>()
   let requestedPage = 0
-  let expectedTotalPages: number | null = null
+  let expected: PaginationExpectation | null = null
   do {
     const rawResponse = await fetcher<unknown>(`${apiBaseInternal.replace(/\/$/, '')}/products`, {
       query: { page: requestedPage, size: PAGE_SIZE }
     })
-    const response = validateProductPage(rawResponse, requestedPage, expectedTotalPages)
-    expectedTotalPages ??= response.totalPages
-    response.records.forEach(product => slugs.push(product.slug))
+    const response = validateProductPage(rawResponse, requestedPage, expected)
+    expected ??= { total: response.total, size: response.size, totalPages: response.totalPages }
+    for (const product of response.records) {
+      if (uniqueSlugs.has(product.slug)) {
+        throw new Error('Catalog returned a duplicate product slug.')
+      }
+      uniqueSlugs.add(product.slug)
+      slugs.push(product.slug)
+    }
     requestedPage += 1
-  } while (requestedPage < (expectedTotalPages ?? 0))
+  } while (requestedPage < (expected?.totalPages ?? 0))
+  if (expected === null || slugs.length !== expected.total || uniqueSlugs.size !== expected.total) {
+    throw new Error('Catalog traversal did not return the declared number of unique products.')
+  }
   return slugs
 }
 
