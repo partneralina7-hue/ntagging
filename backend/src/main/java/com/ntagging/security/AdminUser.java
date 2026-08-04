@@ -29,6 +29,15 @@ public class AdminUser {
         // 仅供 JPA 构造实体。
     }
 
+    /** 首次初始化只能通过这一工厂创建启用管理员，密码参数必须已经是 BCrypt 摘要。 */
+    public static AdminUser createEnabled(String username, String passwordHash) {
+        AdminUser admin = new AdminUser();
+        admin.username = username;
+        admin.passwordHash = passwordHash;
+        admin.enabled = true;
+        return admin;
+    }
+
     public Long getId() {
         return id;
     }

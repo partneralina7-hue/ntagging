@@ -117,6 +117,20 @@ describe('后台管理服务', () => {
     expect(fetcher.mock.calls.filter(call => call[0] === '/admin/auth/csrf')).toHaveLength(2)
   })
 
+  it('修改密码使用 PUT、内存 CSRF 与精确密码字段', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'csrf-password' })
+      .mockResolvedValueOnce(undefined)
+    const admin = createAdminService(fetcher, '/api')
+
+    await admin.changePassword({ currentPassword: 'Current-Secret-42!', newPassword: 'New-Secret-57!' })
+
+    expect(fetcher.mock.calls[1]).toEqual(['/admin/auth/password', expect.objectContaining({
+      method: 'PUT', credentials: 'include', headers: { 'X-XSRF-TOKEN': 'csrf-password' },
+      body: { currentPassword: 'Current-Secret-42!', newPassword: 'New-Secret-57!' }
+    })])
+  })
+
   it('只接受单斜杠开头的安全站内重定向', () => {
     expect(safeAdminRedirect('/admin/products?published=true')).toBe('/admin/products?published=true')
     expect(safeAdminRedirect('//evil.example')).toBe('/admin')

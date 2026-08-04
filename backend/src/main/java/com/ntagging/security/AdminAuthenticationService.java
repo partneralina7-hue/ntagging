@@ -20,8 +20,6 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Locale;
-
 /** 管理员登录、会话建立、改密和退出的唯一业务入口。 */
 @Service
 public class AdminAuthenticationService {
@@ -55,7 +53,7 @@ public class AdminAuthenticationService {
 
     public AdminSessionResponse login(
             LoginRequest loginRequest, HttpServletRequest request, HttpServletResponse response) {
-        String username = normalizeUsername(loginRequest == null ? null : loginRequest.getUsername());
+        String username = AdminCredentialPolicy.normalizeUsername(loginRequest == null ? null : loginRequest.getUsername());
         String password = loginRequest == null || loginRequest.getPassword() == null ? "" : loginRequest.getPassword();
         String remoteAddress = request.getRemoteAddr();
         return loginAttemptService.withKeyLock(username, remoteAddress,
@@ -126,7 +124,8 @@ public class AdminAuthenticationService {
         if (currentPassword == null || !passwordEncoder.matches(currentPassword, admin.getPasswordHash())) {
             throw new InvalidCurrentPasswordException();
         }
-        if (!isStrongPassword(newPassword) || passwordEncoder.matches(newPassword, admin.getPasswordHash())) {
+        if (!AdminCredentialPolicy.isStrongPassword(newPassword)
+                || passwordEncoder.matches(newPassword, admin.getPasswordHash())) {
             throw new InvalidNewPasswordException();
         }
 
@@ -147,28 +146,6 @@ public class AdminAuthenticationService {
         }
         return adminUserRepository.findByUsername(authentication.getName())
                 .orElseThrow(InvalidCredentialsException::new);
-    }
-
-    private String normalizeUsername(String username) {
-        return username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private boolean isStrongPassword(String password) {
-        if (password == null || password.length() < 12 || password.length() > 72) {
-            return false;
-        }
-        boolean uppercase = false;
-        boolean lowercase = false;
-        boolean digit = false;
-        boolean special = false;
-        for (int index = 0; index < password.length(); index++) {
-            char character = password.charAt(index);
-            uppercase |= Character.isUpperCase(character);
-            lowercase |= Character.isLowerCase(character);
-            digit |= Character.isDigit(character);
-            special |= !Character.isLetterOrDigit(character);
-        }
-        return uppercase && lowercase && digit && special;
     }
 
     public static final class InvalidCredentialsException extends RuntimeException {
