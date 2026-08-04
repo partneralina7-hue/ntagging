@@ -5,12 +5,13 @@ import com.ntagging.security.dto.LoginRequest;
 import com.ntagging.security.dto.PasswordChangeRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.authentication.logout.CookieClearingLogoutHandler;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
@@ -25,28 +26,31 @@ import java.util.Locale;
 @Service
 public class AdminAuthenticationService {
 
-    private final AuthenticationManager authenticationManager;
+    private final AdminUserDetailsService adminUserDetailsService;
     private final AdminUserRepository adminUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final LoginAttemptService loginAttemptService;
     private final SecurityContextRepository securityContextRepository;
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
+    private final String missingUserPasswordHash;
     private final SecurityContextLogoutHandler contextLogoutHandler = new SecurityContextLogoutHandler();
     private final CookieClearingLogoutHandler cookieLogoutHandler = new CookieClearingLogoutHandler("JSESSIONID");
 
     public AdminAuthenticationService(
-            AuthenticationManager authenticationManager,
+            AdminUserDetailsService adminUserDetailsService,
             AdminUserRepository adminUserRepository,
             PasswordEncoder passwordEncoder,
             LoginAttemptService loginAttemptService,
             SecurityContextRepository securityContextRepository,
             SessionAuthenticationStrategy sessionAuthenticationStrategy) {
-        this.authenticationManager = authenticationManager;
+        this.adminUserDetailsService = adminUserDetailsService;
         this.adminUserRepository = adminUserRepository;
         this.passwordEncoder = passwordEncoder;
         this.loginAttemptService = loginAttemptService;
         this.securityContextRepository = securityContextRepository;
         this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
+        // 不存在账号也走一次相同 BCrypt 成本，避免通过明显时序差异枚举用户名。
+        this.missingUserPasswordHash = passwordEncoder.encode("ntagging-missing-admin-placeholder");
     }
 
     public AdminSessionResponse login(
@@ -54,15 +58,42 @@ public class AdminAuthenticationService {
         String username = normalizeUsername(loginRequest == null ? null : loginRequest.getUsername());
         String password = loginRequest == null || loginRequest.getPassword() == null ? "" : loginRequest.getPassword();
         String remoteAddress = request.getRemoteAddr();
+        return loginAttemptService.withKeyLock(username, remoteAddress,
+                () -> loginWithinKeyLock(username, password, remoteAddress, request, response));
+    }
+
+    private AdminSessionResponse loginWithinKeyLock(
+            String username,
+            String password,
+            String remoteAddress,
+            HttpServletRequest request,
+            HttpServletResponse response) {
         if (loginAttemptService.isBlocked(username, remoteAddress)) {
             throw new LoginRateLimitedException();
         }
 
+        UserDetails userDetails;
+        boolean accountExists = true;
         try {
-            Authentication authentication = authenticationManager.authenticate(
-                    UsernamePasswordAuthenticationToken.unauthenticated(username, password));
-            loginAttemptService.clear(username, remoteAddress);
+            userDetails = adminUserDetailsService.loadUserByUsername(username);
+        } catch (UsernameNotFoundException exception) {
+            accountExists = false;
+            userDetails = null;
+        }
 
+        // 密码匹配必须先于 enabled 判断，停用、不存在与密码错误走等价 BCrypt 路径。
+        String passwordHash = accountExists ? userDetails.getPassword() : missingUserPasswordHash;
+        boolean passwordMatches = passwordEncoder.matches(password, passwordHash);
+        if (!accountExists || !userDetails.isEnabled() || !passwordMatches) {
+            loginAttemptService.recordFailure(username, remoteAddress);
+            throw new InvalidCredentialsException();
+        }
+
+        Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
+                userDetails, null, userDetails.getAuthorities());
+        loginAttemptService.clear(username, remoteAddress);
+
+        try {
             // 控制器式 JSON 登录同样必须先迁移既有 Session，再保存已认证上下文。
             sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
             SecurityContext context = SecurityContextHolder.createEmptyContext();
@@ -71,7 +102,8 @@ public class AdminAuthenticationService {
             securityContextRepository.saveContext(context, request, response);
             return currentAdmin(authentication);
         } catch (AuthenticationException exception) {
-            loginAttemptService.recordFailure(username, remoteAddress);
+            // 会话策略拒绝时不保留半完成认证上下文，也不把系统问题伪装成成功登录。
+            SecurityContextHolder.clearContext();
             throw new InvalidCredentialsException();
         }
     }

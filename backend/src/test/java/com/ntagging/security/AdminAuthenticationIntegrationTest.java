@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -28,6 +29,12 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -64,6 +71,9 @@ class AdminAuthenticationIntegrationTest {
     private PasswordEncoder passwordEncoder;
 
     @Autowired
+    private CountingPasswordEncoder countingPasswordEncoder;
+
+    @Autowired
     private ServerProperties serverProperties;
 
     /** 显式依赖任务目标，确保 RED 阶段因认证能力缺失而失败。 */
@@ -87,9 +97,7 @@ class AdminAuthenticationIntegrationTest {
                         "SELECT COUNT(*) FROM admin_users WHERE username = ?", Integer.class, username);
                 assertThat(count).isZero();
             }
-            Integer prefixCount = sharedJdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM admin_users WHERE username LIKE 'codex=t3=%' ESCAPE '='", Integer.class);
-            assertThat(prefixCount).isZero();
+            assertThat(countT3Rows(sharedJdbcTemplate)).isZero();
         }
 
         List<String> tables = sharedJdbcTemplate.queryForList("""
@@ -113,6 +121,10 @@ class AdminAuthenticationIntegrationTest {
                 .andReturn();
 
         assertThat(result.getResponse().getCookie("XSRF-TOKEN").isHttpOnly()).isFalse();
+        JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(body.path("token").asText())
+                .as("响应体是 XOR Token，而浏览器 Header 必须使用 Cookie 原值")
+                .isNotEqualTo(result.getResponse().getCookie("XSRF-TOKEN").getValue());
         assertThat(serverProperties.getServlet().getSession().getTimeout()).hasMinutes(30);
         assertThat(serverProperties.getServlet().getSession().getCookie().getHttpOnly()).isTrue();
         assertThat(serverProperties.getServlet().getSession().getCookie().getSecure()).isTrue();
@@ -126,6 +138,11 @@ class AdminAuthenticationIntegrationTest {
             Csrf csrf = csrf();
             MockHttpSession originalSession = new MockHttpSession();
             String originalSessionId = originalSession.getId();
+
+            mockMvc.perform(post("/api/admin/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(loginJson(fixture.username(), fixture.password())))
+                    .andExpect(status().isForbidden());
 
             MvcResult login = mockMvc.perform(post("/api/admin/auth/login")
                             .session(originalSession)
@@ -159,7 +176,11 @@ class AdminAuthenticationIntegrationTest {
 
             assertInvalidLogin(enabled.username(), enabled.password() + "x", "127.0.0.31");
             assertInvalidLogin(enabled.username() + "_missing", enabled.password(), "127.0.0.32");
+            countingPasswordEncoder.resetMatches();
             assertInvalidLogin(disabled.username(), disabled.password(), "127.0.0.33");
+            assertThat(countingPasswordEncoder.matchCount())
+                    .as("停用账号仍须完成与普通密码错误等价的 BCrypt 匹配路径")
+                    .isEqualTo(1);
 
             mockMvc.perform(get("/api/admin/auth/session")).andExpect(status().isUnauthorized());
             mockMvc.perform(get("/api/admin/private")).andExpect(status().isUnauthorized());
@@ -194,6 +215,66 @@ class AdminAuthenticationIntegrationTest {
             performLogin(fixture.username() + "_other", "wrong-value", "127.0.0.41")
                     .andExpect(status().isUnauthorized());
         });
+    }
+
+    @Test
+    void concurrentFailuresForSameKeyAllowExactlyFiveAuthenticationAttempts() throws Exception {
+        withAdmin(true, fixture -> {
+            int requestCount = 6;
+            List<Csrf> csrfTokens = new ArrayList<>();
+            for (int index = 0; index < requestCount; index++) {
+                csrfTokens.add(csrf());
+            }
+            ExecutorService executor = Executors.newFixedThreadPool(requestCount);
+            CyclicBarrier startTogether = new CyclicBarrier(requestCount);
+            try {
+                List<Future<Integer>> futures = new ArrayList<>();
+                for (Csrf csrf : csrfTokens) {
+                    futures.add(executor.submit(() -> {
+                        startTogether.await(10, TimeUnit.SECONDS);
+                        return mockMvc.perform(post("/api/admin/auth/login")
+                                        .with(request -> {
+                                            request.setRemoteAddr("127.0.0.45");
+                                            return request;
+                                        })
+                                        .cookie(csrf.cookie())
+                                        .header(csrf.headerName(), csrf.token())
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(loginJson(fixture.username(), "wrong-concurrent-value")))
+                                .andReturn().getResponse().getStatus();
+                    }));
+                }
+
+                List<Integer> statuses = new ArrayList<>();
+                for (Future<Integer> future : futures) {
+                    statuses.add(future.get(30, TimeUnit.SECONDS));
+                }
+                assertThat(statuses.stream().filter(code -> code == 401).count()).isEqualTo(5);
+                assertThat(statuses.stream().filter(code -> code == 429).count()).isEqualTo(1);
+            } finally {
+                executor.shutdownNow();
+                assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+            }
+        });
+    }
+
+    @Test
+    void residuePrefixQueryCanDetectAndThenClearATestAdministrator() {
+        String username = "codex_t3_" + UUID.randomUUID();
+        int before = countT3Rows(jdbcTemplate);
+        try {
+            jdbcTemplate.update("""
+                            INSERT INTO admin_users(username, password_hash, enabled, created_at, updated_at)
+                            VALUES (?, ?, TRUE, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
+                            """, username, passwordEncoder.encode("Residue-Probe-Secret-58!"));
+            synchronized (CREATED_USERNAMES) {
+                CREATED_USERNAMES.add(username);
+            }
+            assertThat(countT3Rows(jdbcTemplate)).isEqualTo(before + 1);
+        } finally {
+            cleanupAndAssertNoResidue(username);
+        }
+        assertThat(countT3Rows(jdbcTemplate)).isEqualTo(before);
     }
 
     @Test
@@ -325,8 +406,9 @@ class AdminAuthenticationIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
-        return new Csrf(body.path("headerName").asText(), body.path("token").asText(),
-                result.getResponse().getCookie("XSRF-TOKEN"));
+        Cookie cookie = result.getResponse().getCookie("XSRF-TOKEN");
+        // 模拟标准 SPA：JavaScript 从 XSRF-TOKEN Cookie 读取原值并写入默认 Header。
+        return new Csrf(body.path("headerName").asText(), cookie.getValue(), cookie);
     }
 
     private String loginJson(String username, String password) throws Exception {
@@ -379,6 +461,13 @@ class AdminAuthenticationIntegrationTest {
         }
     }
 
+    private static int countT3Rows(JdbcTemplate template) {
+        return template.queryForObject(
+                "SELECT COUNT(*) FROM admin_users WHERE username LIKE ? ESCAPE '='",
+                Integer.class,
+                "codex=_t3=_%");
+    }
+
     @FunctionalInterface
     private interface AdminAssertion {
         void verify(AdminFixture fixture) throws Exception;
@@ -403,8 +492,43 @@ class AdminAuthenticationIntegrationTest {
 
         @Bean
         @Primary
+        CountingPasswordEncoder countingPasswordEncoder() {
+            return new CountingPasswordEncoder(new BCryptPasswordEncoder());
+        }
+
+        @Bean
+        @Primary
         Clock fixedClock() {
             return Clock.fixed(Instant.parse("2026-08-04T12:00:00Z"), ZoneOffset.UTC);
+        }
+    }
+
+    static final class CountingPasswordEncoder implements PasswordEncoder {
+
+        private final PasswordEncoder delegate;
+        private final AtomicInteger matches = new AtomicInteger();
+
+        private CountingPasswordEncoder(PasswordEncoder delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public String encode(CharSequence rawPassword) {
+            return delegate.encode(rawPassword);
+        }
+
+        @Override
+        public boolean matches(CharSequence rawPassword, String encodedPassword) {
+            matches.incrementAndGet();
+            return delegate.matches(rawPassword, encodedPassword);
+        }
+
+        void resetMatches() {
+            matches.set(0);
+        }
+
+        int matchCount() {
+            return matches.get();
         }
     }
 }
