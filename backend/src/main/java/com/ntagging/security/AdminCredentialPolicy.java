@@ -17,6 +17,20 @@ public final class AdminCredentialPolicy {
         return !normalized.isEmpty() && normalized.length() <= 100;
     }
 
+    /** 登录候选密码进入 BCrypt 前必须满足其 72 字节边界和既有 ASCII 凭据约定。 */
+    public static boolean isSupportedLoginPassword(String password) {
+        if (password == null || password.isEmpty() || password.length() > 72) {
+            return false;
+        }
+        for (int index = 0; index < password.length(); index++) {
+            char character = password.charAt(index);
+            if (character < 0x21 || character > 0x7E) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static boolean isStrongPassword(String password) {
         if (password == null || password.length() < 12 || password.length() > 72) {
             return false;

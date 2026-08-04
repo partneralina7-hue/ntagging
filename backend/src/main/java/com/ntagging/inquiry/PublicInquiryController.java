@@ -1,5 +1,6 @@
 package com.ntagging.inquiry;
 
+import com.ntagging.web.ClientAddressResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,15 +16,18 @@ import java.net.URI;
 public class PublicInquiryController {
 
     private final PublicInquiryService inquiryService;
+    private final ClientAddressResolver clientAddressResolver;
 
-    public PublicInquiryController(PublicInquiryService inquiryService) {
+    public PublicInquiryController(
+            PublicInquiryService inquiryService, ClientAddressResolver clientAddressResolver) {
         this.inquiryService = inquiryService;
+        this.clientAddressResolver = clientAddressResolver;
     }
 
     @PostMapping
     public ResponseEntity<PublicInquiryResponse> submit(
             @RequestBody(required = false) PublicInquiryRequest request, HttpServletRequest servletRequest) {
-        PublicInquiryResponse response = inquiryService.submit(request, servletRequest.getRemoteAddr());
+        PublicInquiryResponse response = inquiryService.submit(request, clientAddressResolver.resolve(servletRequest));
         return ResponseEntity.created(URI.create("/api/inquiries/" + response.publicNumber())).body(response);
     }
 }

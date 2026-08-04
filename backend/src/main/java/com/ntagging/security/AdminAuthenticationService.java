@@ -3,6 +3,7 @@ package com.ntagging.security;
 import com.ntagging.security.dto.AdminSessionResponse;
 import com.ntagging.security.dto.LoginRequest;
 import com.ntagging.security.dto.PasswordChangeRequest;
+import com.ntagging.web.ClientAddressResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -28,6 +29,7 @@ public class AdminAuthenticationService {
     private final AdminUserRepository adminUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final LoginAttemptService loginAttemptService;
+    private final ClientAddressResolver clientAddressResolver;
     private final SecurityContextRepository securityContextRepository;
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final String missingUserPasswordHash;
@@ -39,12 +41,14 @@ public class AdminAuthenticationService {
             AdminUserRepository adminUserRepository,
             PasswordEncoder passwordEncoder,
             LoginAttemptService loginAttemptService,
+            ClientAddressResolver clientAddressResolver,
             SecurityContextRepository securityContextRepository,
             SessionAuthenticationStrategy sessionAuthenticationStrategy) {
         this.adminUserDetailsService = adminUserDetailsService;
         this.adminUserRepository = adminUserRepository;
         this.passwordEncoder = passwordEncoder;
         this.loginAttemptService = loginAttemptService;
+        this.clientAddressResolver = clientAddressResolver;
         this.securityContextRepository = securityContextRepository;
         this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
         // 不存在账号也走一次相同 BCrypt 成本，避免通过明显时序差异枚举用户名。
@@ -55,7 +59,7 @@ public class AdminAuthenticationService {
             LoginRequest loginRequest, HttpServletRequest request, HttpServletResponse response) {
         String username = AdminCredentialPolicy.normalizeUsername(loginRequest == null ? null : loginRequest.getUsername());
         String password = loginRequest == null || loginRequest.getPassword() == null ? "" : loginRequest.getPassword();
-        String remoteAddress = request.getRemoteAddr();
+        String remoteAddress = clientAddressResolver.resolve(request);
         return loginAttemptService.withKeyLock(username, remoteAddress,
                 () -> loginWithinKeyLock(username, password, remoteAddress, request, response));
     }
@@ -68,6 +72,13 @@ public class AdminAuthenticationService {
             HttpServletResponse response) {
         if (loginAttemptService.isBlocked(username, remoteAddress)) {
             throw new LoginRateLimitedException();
+        }
+
+        if (!AdminCredentialPolicy.isValidUsername(username)
+                || !AdminCredentialPolicy.isSupportedLoginPassword(password)) {
+            // 超限或不支持的输入不进入数据库或 BCrypt，并与普通凭据错误使用同一公开响应。
+            loginAttemptService.recordFailure(username, remoteAddress);
+            throw new InvalidCredentialsException();
         }
 
         UserDetails userDetails;

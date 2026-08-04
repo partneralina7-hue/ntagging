@@ -8,6 +8,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AdminCredentialPolicyTest {
 
     @Test
+    void loginAcceptsOnlyBoundedUsernameAndPrintableAsciiPassword() {
+        assertThat(AdminCredentialPolicy.isValidUsername("a".repeat(100))).isTrue();
+        assertThat(AdminCredentialPolicy.isValidUsername("a".repeat(101))).isFalse();
+        assertThat(AdminCredentialPolicy.isSupportedLoginPassword("A1!" + "x".repeat(69))).isTrue();
+        assertThat(AdminCredentialPolicy.isSupportedLoginPassword("A1!" + "x".repeat(70))).isFalse();
+        assertThat(AdminCredentialPolicy.isSupportedLoginPassword("Valid-Secret-42!é")).isFalse();
+        assertThat(AdminCredentialPolicy.isSupportedLoginPassword("Valid Secret-42!")).isFalse();
+    }
+
+    @Test
     void acceptsPrintableAsciiPasswordsAtTwelveAndSeventyTwoCharacterBoundaries() {
         assertThat(AdminCredentialPolicy.isStrongPassword("Aa1!xxxxxxxx")).isTrue();
         assertThat(AdminCredentialPolicy.isStrongPassword("Aa1!" + "x".repeat(68))).isTrue();
