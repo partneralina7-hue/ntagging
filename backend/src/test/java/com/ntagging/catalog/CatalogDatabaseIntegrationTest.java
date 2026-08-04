@@ -161,9 +161,9 @@ class CatalogDatabaseIntegrationTest {
 
         // 只放行 ERROR 二次分派；普通 REQUEST 访问 /error 或其它未授权路径仍必须认证。
         mockMvc.perform(get("/error"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/private"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

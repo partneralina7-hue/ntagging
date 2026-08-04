@@ -9,6 +9,17 @@ spring:
   jpa:
     open-in-view: false
 
+server:
+  servlet:
+    session:
+      # 管理后台只使用服务器端 Session；30 分钟无操作后由容器统一失效。
+      timeout: 30m
+      cookie:
+        http-only: true
+        # 生产默认只通过 HTTPS 发送；本地或 SIT 必须显式设置 false 才能覆盖。
+        secure: ${SESSION_COOKIE_SECURE:true}
+        same-site: lax
+
 ntagging:
   storage:
     # 后续文件存储实现使用部署环境提供的受控根目录。
