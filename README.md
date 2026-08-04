@@ -1,83 +1,141 @@
 # ntagging 外贸官网
 
-ntagging 是面向欧美客户的电子标签、RFID 产品和手腕带等产品展示与询盘官网。首期采用 B2B 询盘模式，不提供购物车、在线支付、订单、库存或会员能力。
+ntagging 是面向国际 B2B 客户的电子标签、RFID 产品和手腕带展示与询盘官网。首期只支持产品内容、WhatsApp/邮件联系和站内询盘，不提供购物车、在线支付、订单、库存、会员、多币种或多语言。
 
-## 已确认的业务口径
+固定品牌口径为英文名称 `ntagging`、联系邮箱 `info@ntagging.com`、WhatsApp `+86 181 7565 3911`；公共站点当前只提供英文内容，价格统一通过询盘沟通。
 
-- 公司英文名称：`ntagging`
-- 默认语言：英文
-- 商品价格：不展示固定价格，统一引导客户获取报价
-- 联系方式：WhatsApp 与站内询盘表单
-- WhatsApp：`+86 181 7565 3911`
-- 联系邮箱：`info@ntagging.com`
-- 首期商品分类：Electronic Tags、RFID Products、Wristbands；后台可继续维护分类
-- 首期不处理：购物车、在线支付、订单、库存、会员、多币种和多语言
+## 已实现范围
 
-## 首期功能范围
+### 公共官网
 
-### 官网前台
+- 首页、产品筛选与分页、产品详情、About、Contact、Privacy、Cookies、Terms 和安全 404/错误页。
+- 产品详情展示已发布商品的图片、SKU、描述、特点、规格、应用、资料文件及相关推荐，不展示固定价格。
+- WhatsApp 消息带商品名称、SKU 和当前页面 URL；站内询盘记录联系信息、项目描述和公开参考编号。
+- 服务端渲染、每页 title/description/canonical/Open Graph、产品 `Product` JSON-LD、全分页 Sitemap 和 Robots。
+- 公共页面不使用广告或分析 Cookie；Cookie Notice 只记录关闭提示的偏好。后台使用必要的 Session 与 CSRF Cookie。
+- Nuxt 响应统一设置 `nosniff`、禁止 iframe、严格来源策略和摄像头/麦克风/定位权限限制。
 
-- 首页：品牌展示、商品分类、推荐商品、应用场景、企业优势及询盘入口
-- 产品中心：分类、关键词、应用场景筛选和分页
-- 产品详情：图片、型号、特点、动态规格、应用场景、资料下载、相关产品和 WhatsApp 询盘
-- 公司简介：公司介绍、生产能力、OEM/ODM、质量控制和认证材料
-- 联系我们：联系方式及站内询盘表单
-- 基础页面：隐私政策、Cookie 政策、使用条款和 404 页面
-- SEO：可读 URL、页面元数据、Sitemap、Robots、Canonical 和产品结构化数据
-- 体验基线：响应式布局、键盘可操作、清晰焦点状态、图片替代文本和必要的 Cookie 同意管理
+### 管理后台
 
-### 后台管理
+- Spring Security 服务器 Session 登录、退出、会话校验、CSRF、防 Session fixation、登录失败限流和修改密码。
+- 分类新增、编辑、排序、发布/停用和受约束删除。
+- 商品新增、编辑、筛选、发布/下架、推荐、图片/资料上传和删除。
+- 询盘筛选、状态、内部备注和安全 CSV 导出。
+- 首管理员通过部署环境变量一次性初始化；项目不包含默认账号、默认密码或管理员创建接口。
 
-- 管理员登录、退出和修改密码
-- 商品分类新增、编辑、排序、发布和停用
-- 商品新增、编辑、复制、删除、推荐、发布和下架
-- 商品主图、多图、动态规格、特点、应用场景、SEO 信息及资料文件维护
-- 询盘查询、状态标记、备注和导出
-- 公司简介与联系方式首期固定维护，不在后台提供内容编辑入口
+公司介绍和联系方式首期固定维护，不提供后台内容编辑。现有 About 页面只说明产品范围与询盘方式；工厂、产能、OEM/ODM、认证、客户数量和其它公司成果必须在取得真实材料后再补充。
 
-## 最小数据模型
+## 数据与边界
 
-首期只建立四张核心业务表，避免引入订单、库存和复杂内容模型：
+首期只有四张业务表：
 
-| 数据表 | 职责 | 关键约束 |
-| --- | --- | --- |
-| `admin_users` | 后台管理员账号、密码摘要和状态 | 用户名唯一，密码只保存安全摘要 |
-| `product_categories` | 商品分类层级、名称、URL、排序和发布状态 | URL Slug 唯一，父分类必须存在 |
-| `products` | 商品内容、分类、图片、规格、推荐和 SEO 信息 | SKU 与 URL Slug 唯一，分类必须存在 |
-| `inquiries` | 站内询盘、来源商品、处理状态和备注 | 使用不可预测的公开编号追踪，不暴露连续主键 |
+| 数据表 | 职责 |
+| --- | --- |
+| `admin_users` | 管理员用户名、BCrypt 密码摘要和启用状态 |
+| `product_categories` | 分类层级、Slug、排序和发布状态 |
+| `products` | 商品内容、JSON 展示字段、SEO、推荐和发布状态 |
+| `inquiries` | 站内询盘、来源商品、处理状态和内部备注 |
 
-商品图片列表、动态规格、特点和应用场景首期保存为商品记录中的 JSON 数据；只有出现独立查询、复用或 SKU 变体需求时才考虑拆表。
+Flyway 只包含 `V1__create_core_tables.sql`。商品图集、规格、特点和应用场景继续保存在 `products` JSON 字段，不建立平行表。公共 API 只返回已发布分类和商品；实体不直接作为接口响应。
 
-## 技术架构
+## 技术与目录
 
-- 前端：Nuxt 3、Vue 3、TypeScript
-- 后端：Spring Boot 3.5、Java 21、Spring Security、Spring Data JPA
-- 数据库：MySQL 8
-- 图片存储：统一存储接口；开发环境使用受控本地目录，生产环境接入 S3 兼容对象存储
-- 测试：前端 Vitest，后端 JUnit 5 与数据库集成测试
-
-## 项目目录
+- 前端：Nuxt 3、Vue 3、TypeScript、Vitest，要求 Node.js 24。
+- 后端：Spring Boot 3.5、Java 21、Spring Security、Spring Data JPA、Flyway。
+- 生产数据库目标：MySQL 8。上线前必须在目标 MySQL 8 环境完成迁移和集成测试。
+- 文件：当前 `StorageService` 使用 `LocalStorageService` 写入受控本地目录；生产若改用 S3 兼容对象存储，应新增同一接口实现并完成迁移、回滚与备份验证。
 
 ```text
 ntagging
-├─ frontend\   Nuxt 官网和后台管理界面
-├─ backend\    Spring Boot API、认证、商品、分类、文件及询盘服务
-├─ docs\       已确认方案与实施计划
-└─ README.md   项目长期开发入口与边界
+├─ frontend\   公共 SSR 官网、后台 SPA、Nitro 路由与前端测试
+├─ backend\    认证、目录、上传、询盘 API、Flyway 与集成测试
+├─ docs\       已确认方案和实施计划
+└─ README.md   长期开发、部署与运维入口
 ```
 
-## 开发约定
+## 环境变量
 
-- 公共官网只展示已发布分类和商品，后台草稿不得通过公共 API 暴露。
-- WhatsApp 链接必须包含当前商品名称、SKU 和页面 URL，并对消息内容进行 URL 编码。
-- 商品图片上传必须校验文件类型、文件头、大小和数量；不得直接信任文件扩展名。
-- 后台认证使用 HttpOnly Cookie 或等效安全会话机制，禁止把长期令牌保存在浏览器本地存储。
-- 商品、分类和询盘接口统一使用明确的 DTO，数据库实体不得直接作为接口响应。
-- 公司介绍、认证、产能和产品参数只能使用已确认材料，不得为了页面效果虚构事实。
-- 所有包含中文的 Markdown、代码注释和配置均使用 UTF-8。
+### 后端生产/本地运行
 
-## 资料状态
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `DB_URL` | 是 | ntagging MySQL JDBC URL；生产启用 TLS |
+| `DB_USERNAME` | 是 | 最小权限数据库账号 |
+| `DB_PASSWORD` | 是 | 数据库密码，只由部署密钥注入 |
+| `STORAGE_ROOT` | 是 | 本地上传绝对根目录，进程需有读写权限 |
+| `SESSION_COOKIE_SECURE` | 否 | 默认 `true`；仅本机 HTTP 调试时显式设为 `false` |
+| `ADMIN_BOOTSTRAP_USERNAME` | 首次可选 | 与密码成对临时设置，用于空表首管理员初始化 |
+| `ADMIN_BOOTSTRAP_PASSWORD` | 首次可选 | 12–72 位且包含大小写字母、数字和符号 |
 
-已提供品牌 Logo。正式上线前仍需补充真实商品图片、商品英文名称与型号、规格参数、公司英文介绍、地址、认证材料以及隐私政策主体信息。
+### 前端
 
-详细实施步骤见 `docs\superpowers\plans\2026-08-04-ntagging-b2b-website.md`。
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `NUXT_PUBLIC_SITE_URL` | `http://localhost:3000` | 公网站点绝对 URL；生产必须是真实 HTTPS 域名 |
+| `NUXT_PUBLIC_API_BASE` | `/api` | 浏览器同源 API 前缀 |
+| `NUXT_API_BASE_INTERNAL` | `http://localhost:8080/api` | Nuxt SSR 访问后端的内部地址，不下发浏览器 |
+
+### 后端集成测试
+
+`NTAGGING_TEST_DB_URL`、`NTAGGING_TEST_DB_USERNAME`、`NTAGGING_TEST_DB_PASSWORD` 只指向获授权的测试 Schema。测试数据必须使用唯一前缀并精确清理，禁止使用生产库。
+
+## Windows PowerShell 开发命令
+
+### 前端
+
+```powershell
+Set-Location D:\ntaggingcode\ntagging\frontend
+npm ci
+npm test -- --run
+npm run build
+npm run dev
+```
+
+生产构建本地预览：
+
+```powershell
+node .output\server\index.mjs
+```
+
+### 后端
+
+先在当前 PowerShell 进程注入所需环境变量，再执行：
+
+```powershell
+Set-Location D:\ntaggingcode\ntagging\backend
+.\mvnw.cmd test
+.\mvnw.cmd package
+.\mvnw.cmd spring-boot:run
+```
+
+系统 `JAVA_HOME` 必须指向真实 Java 21 安装目录。数据库凭据不得写入仓库、命令脚本、日志或测试报告。
+
+## 首管理员初始化
+
+1. 确认 `admin_users` 为空。
+2. 在首次启动的部署配置中临时同时设置 `ADMIN_BOOTSTRAP_USERNAME` 和 `ADMIN_BOOTSTRAP_PASSWORD`。
+3. 启动后端。服务使用 MySQL 数据库锁和事务，多个实例并发首启也最多创建一个启用管理员；已有管理员时不会覆盖密码或新增账号。
+4. 验证登录成功后，立即从部署配置移除两个变量并重启。
+5. 后续改密只使用后台 `Change password` 页面；成功后当前 Session 会失效并返回登录页。
+
+只配置其中一个变量会让启动失败，错误信息不会包含配置值。不得把初始化凭据加入 README、示例文件或镜像。
+
+## 部署与运维
+
+- 反向代理将 `/api` 和 `/uploads` 原样转发到 Spring Boot，其余请求转发到 Nuxt；保持同源以发送后台 Session/CSRF Cookie。
+- 生产全站只开放 HTTPS。HSTS 在确认域名和子域均可长期 HTTPS 后由边缘代理配置；应用不设置可能误伤本地环境的 HSTS，也不盲加会破坏 Nuxt hydration 的 CSP。
+- `STORAGE_ROOT` 不应位于发布包或临时目录。数据库和本地上传目录应纳入同一恢复点的定期备份，并实际演练恢复；切换对象存储前要先制定已有 URL 的迁移与回滚方案。
+- 日志、监控和错误采集不得记录密码、Cookie、CSRF Token、数据库凭据、询盘完整正文或上传文件内容。
+
+## 上线检查
+
+- [ ] 真实商品图片、英文名称、SKU、规格、公司英文介绍、地址与认证材料已经业务确认；未确认内容不发布。
+- [ ] 目标 MySQL 8 执行 Flyway、全部后端集成测试和四业务表结构核验。
+- [ ] `NUXT_PUBLIC_SITE_URL` 为真实 HTTPS 域名，Sitemap、Robots、canonical 和 JSON-LD URL 正确。
+- [ ] `/api`、`/uploads`、Session Cookie、CSRF、请求大小和代理超时完成联调。
+- [ ] 首管理员已创建，两个 bootstrap 变量已移除并重启验证。
+- [ ] 数据库与上传文件完成备份、恢复演练和最小权限核对。
+- [ ] Privacy、Cookies、Terms 与实际部署的服务提供方、跨境处理方式和联系方式一致。
+- [ ] 前端 `npm test -- --run`、`npm run build`、`npm audit` 与后端 `test`、`package` 均通过。
+
+详细实施背景见 `docs\superpowers\plans\2026-08-04-ntagging-b2b-website.md`。
