@@ -64,6 +64,7 @@ ntagging
 | `DB_PASSWORD` | 是 | 数据库密码，只由部署密钥注入 |
 | `STORAGE_ROOT` | 是 | 本地上传绝对根目录，进程需有读写权限 |
 | `SESSION_COOKIE_SECURE` | 否 | 默认 `true`；仅本机 HTTP 调试时显式设为 `false` |
+| `TRUSTED_PROXY_CIDRS` | 否 | 逗号分隔的实际边缘代理 IPv4/IPv6 CIDR；默认空值并忽略所有转发头 |
 | `ADMIN_BOOTSTRAP_USERNAME` | 首次可选 | 与密码成对临时设置，用于空表首管理员初始化 |
 | `ADMIN_BOOTSTRAP_PASSWORD` | 首次可选 | 12–72 位无空格可打印 ASCII，且包含 ASCII 大小写字母、数字和符号 |
 
@@ -123,6 +124,8 @@ Set-Location D:\ntaggingcode\ntagging\backend
 ## 部署与运维
 
 - 反向代理将 `/api` 和 `/uploads` 原样转发到 Spring Boot，其余请求转发到 Nuxt；保持同源以发送后台 Session/CSRF Cookie。
+- 后端必须阻断公网直连；边缘代理必须覆盖而不是追加客户端传入的 `X-Forwarded-For`，并把所有实际代理网段配置到 `TRUSTED_PROXY_CIDRS`。应用只在直连地址命中可信 CIDR 后从右向左解析代理链，否则只使用容器远端地址。
+- 登录失败状态是单进程、有界的应用内保护；多实例和公网流量仍必须在边缘按客户端地址配置共享限流，不能把应用内窗口作为唯一防护。
 - 生产全站只开放 HTTPS。HSTS 在确认域名和子域均可长期 HTTPS 后由边缘代理配置；应用不设置可能误伤本地环境的 HSTS，也不盲加会破坏 Nuxt hydration 的 CSP。
 - `STORAGE_ROOT` 不应位于发布包或临时目录。数据库和本地上传目录应纳入同一恢复点的定期备份，并实际演练恢复；切换对象存储前要先制定已有 URL 的迁移与回滚方案。
 - 日志、监控和错误采集不得记录密码、Cookie、CSRF Token、数据库凭据、询盘完整正文或上传文件内容。
