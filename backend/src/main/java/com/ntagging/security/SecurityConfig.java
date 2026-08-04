@@ -1,8 +1,6 @@
 package com.ntagging.security;
 
 import jakarta.servlet.DispatcherType;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -17,16 +15,11 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
-import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
-import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
-import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
-import org.springframework.util.StringUtils;
 
 import java.time.Clock;
-import java.util.function.Supplier;
 
 /**
  * 首期安全边界：公共目录与认证引导入口匿名开放，其余后台接口只允许 ADMIN。
@@ -44,7 +37,8 @@ public class SecurityConfig {
         return http
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfRepository)
-                        .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler()))
+                        // 接口返回值和 XSRF-TOKEN Cookie 原值都可直接放入默认 Header。
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 // 控制器完成 JSON 登录后会显式保存上下文，避免依赖已弃用的隐式持久化行为。
                 .securityContext(context -> context
                         .securityContextRepository(securityContextRepository)
@@ -96,29 +90,4 @@ public class SecurityConfig {
         return Clock.systemUTC();
     }
 
-    /**
-     * 响应侧继续使用 XOR Token 缓解 BREACH；请求 Header 存在时按 SPA 约定解析 Cookie 原值。
-     */
-    private static final class SpaCsrfTokenRequestHandler implements CsrfTokenRequestHandler {
-
-        private final CsrfTokenRequestHandler plain = new CsrfTokenRequestAttributeHandler();
-        private final CsrfTokenRequestHandler xor = new XorCsrfTokenRequestAttributeHandler();
-
-        @Override
-        public void handle(
-                HttpServletRequest request,
-                HttpServletResponse response,
-                Supplier<CsrfToken> csrfToken) {
-            xor.handle(request, response, csrfToken);
-            // CookieCsrfTokenRepository 使用延迟 Token；主动读取才能保证响应写出 XSRF-TOKEN。
-            csrfToken.get();
-        }
-
-        @Override
-        public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
-            return StringUtils.hasText(request.getHeader(csrfToken.getHeaderName()))
-                    ? plain.resolveCsrfTokenValue(request, csrfToken)
-                    : xor.resolveCsrfTokenValue(request, csrfToken);
-        }
-    }
 }

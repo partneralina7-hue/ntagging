@@ -90,7 +90,7 @@ public class AdminAuthenticationService {
         }
 
         Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
-                userDetails, null, userDetails.getAuthorities());
+                userDetails.getUsername(), null, userDetails.getAuthorities());
         loginAttemptService.clear(username, remoteAddress);
 
         try {

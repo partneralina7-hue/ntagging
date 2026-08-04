@@ -19,6 +19,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -123,8 +125,8 @@ class AdminAuthenticationIntegrationTest {
         assertThat(result.getResponse().getCookie("XSRF-TOKEN").isHttpOnly()).isFalse();
         JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
         assertThat(body.path("token").asText())
-                .as("响应体是 XOR Token，而浏览器 Header 必须使用 Cookie 原值")
-                .isNotEqualTo(result.getResponse().getCookie("XSRF-TOKEN").getValue());
+                .as("接口返回的 token 与 XSRF-TOKEN Cookie 原值都必须可直接写入默认 Header")
+                .isEqualTo(result.getResponse().getCookie("XSRF-TOKEN").getValue());
         assertThat(serverProperties.getServlet().getSession().getTimeout()).hasMinutes(30);
         assertThat(serverProperties.getServlet().getSession().getCookie().getHttpOnly()).isTrue();
         assertThat(serverProperties.getServlet().getSession().getCookie().getSecure()).isTrue();
@@ -165,6 +167,32 @@ class AdminAuthenticationIntegrationTest {
                     .andExpect(jsonPath("$.username").value(fixture.username()));
             mockMvc.perform(get("/api/categories")).andExpect(status().isOk());
             mockMvc.perform(get("/api/products")).andExpect(status().isOk());
+
+            SecurityContext storedContext = (SecurityContext) authenticatedSession.getAttribute(
+                    HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+            String storedHash = jdbcTemplate.queryForObject(
+                    "SELECT password_hash FROM admin_users WHERE username = ?", String.class, fixture.username());
+            assertThat(storedContext.getAuthentication().getPrincipal()).isEqualTo(fixture.username());
+            assertThat(storedContext.getAuthentication().getCredentials()).isNull();
+            assertThat(storedContext.toString()).doesNotContain(storedHash);
+        });
+    }
+
+    @Test
+    void responseBodyCsrfTokenCanAuthenticate() throws Exception {
+        withAdmin(true, fixture -> {
+            Csrf csrf = csrf();
+            mockMvc.perform(post("/api/admin/auth/login")
+                            .with(request -> {
+                                request.setRemoteAddr("127.0.0.21");
+                                return request;
+                            })
+                            .cookie(csrf.cookie())
+                            .header(csrf.headerName(), csrf.bodyToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(loginJson(fixture.username(), fixture.password())))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.username").value(fixture.username()));
         });
     }
 
@@ -301,6 +329,12 @@ class AdminAuthenticationIntegrationTest {
 
             mockMvc.perform(put("/api/admin/auth/password")
                             .session(client.session())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(passwordJson(fixture.password(), newPassword)))
+                    .andExpect(status().isForbidden());
+
+            mockMvc.perform(put("/api/admin/auth/password")
+                            .session(client.session())
                             .cookie(client.csrf().cookie())
                             .header(client.csrf().headerName(), client.csrf().token())
                             .contentType(MediaType.APPLICATION_JSON)
@@ -408,7 +442,7 @@ class AdminAuthenticationIntegrationTest {
         JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
         Cookie cookie = result.getResponse().getCookie("XSRF-TOKEN");
         // 模拟标准 SPA：JavaScript 从 XSRF-TOKEN Cookie 读取原值并写入默认 Header。
-        return new Csrf(body.path("headerName").asText(), cookie.getValue(), cookie);
+        return new Csrf(body.path("headerName").asText(), body.path("token").asText(), cookie.getValue(), cookie);
     }
 
     private String loginJson(String username, String password) throws Exception {
@@ -481,7 +515,7 @@ class AdminAuthenticationIntegrationTest {
     private record AdminFixture(String username, String password) {
     }
 
-    private record Csrf(String headerName, String token, Cookie cookie) {
+    private record Csrf(String headerName, String bodyToken, String token, Cookie cookie) {
     }
 
     private record AuthenticatedClient(MockHttpSession session, Csrf csrf) {
