@@ -12,6 +12,7 @@
 *coverage/
 *.next/
 *.nuxt/
+frontend/.output/
 *.turbo/
 *.cache/
 *.parcel-cache/

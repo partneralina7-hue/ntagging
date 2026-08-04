@@ -1,0 +1,20 @@
+/* 首期全局基础样式只提供可预测的排版和焦点可见性，不预置后续页面的视觉内容。 */
+:root {
+  color: #172033;
+  background: #ffffff;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
