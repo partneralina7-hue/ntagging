@@ -8,7 +8,7 @@ import org.springframework.test.context.ActiveProfiles;
  * 验证测试配置下的 Spring 应用入口能够创建完整应用上下文。
  */
 @SpringBootTest
-@ActiveProfiles("test")
+@ActiveProfiles("unit")
 class ApplicationContextTest {
 
     @Test

@@ -1,14 +1,14 @@
 spring:
   datasource:
-    # Task 1 仅验证上下文，使用内存 H2，绝不连接生产数据库。
-    url: jdbc:h2:mem:ntagging_task1;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
-    username: sa
-    password:
+    # 真实集成测试连接只能由当前测试进程注入，仓库不保存任何连接信息或凭据。
+    url: ${NTAGGING_TEST_DB_URL}
+    username: ${NTAGGING_TEST_DB_USERNAME}
+    password: ${NTAGGING_TEST_DB_PASSWORD}
   flyway:
-    enabled: false
+    enabled: true
   jpa:
     hibernate:
-      ddl-auto: none
+      ddl-auto: validate
 
 ntagging:
   storage:
