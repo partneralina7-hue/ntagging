@@ -8,7 +8,6 @@ import { toProductRouteError } from '../../utils/productPageError'
 import { buildProductJsonLd } from '../../utils/seo'
 
 const route = useRoute()
-const requestUrl = useRequestURL()
 const catalog = useCatalogService()
 const slug = computed(() => String(route.params.slug ?? ''))
 const productKey = computed(() => `product-${slug.value}`)
@@ -35,12 +34,6 @@ const {
   return catalog.getProducts({ category: product.value.categorySlug, page: 0, size: 4 })
 })
 const relatedProducts = computed(() => relatedPage.value?.records.filter(item => item.id !== product.value?.id).slice(0, 3) ?? [])
-const whatsappUrl = computed(() => product.value ? buildWhatsAppUrl({
-  productName: product.value.name,
-  sku: product.value.sku,
-  pageUrl: new URL(route.fullPath, requestUrl.origin).toString()
-}) : buildWhatsAppUrl())
-
 const productTitle = computed(() => product.value?.seoTitle || product.value?.name || 'Product | ntagging')
 const productDescription = computed(() => product.value?.seoDescription || product.value?.summary || 'Review product information and start an inquiry with ntagging.')
 const { canonical } = usePageSeo({
@@ -48,6 +41,12 @@ const { canonical } = usePageSeo({
   description: productDescription,
   path: computed(() => `/products/${encodeURIComponent(slug.value)}`)
 })
+const whatsappUrl = computed(() => product.value ? buildWhatsAppUrl({
+  productName: product.value.name,
+  sku: product.value.sku,
+  // WhatsApp 与 SEO 共用公开 canonical，避免 SSR 内部 Origin 泄露到客户消息。
+  pageUrl: canonical.value
+}) : buildWhatsAppUrl())
 const config = useRuntimeConfig()
 const productJsonLd = computed(() => product.value ? buildProductJsonLd(String(config.public.siteUrl), {
   name: product.value.name,

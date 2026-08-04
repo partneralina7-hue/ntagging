@@ -20,6 +20,10 @@ const { routeState } = vi.hoisted(() => ({
 }))
 
 mockNuxtImport('useRoute', () => () => routeState)
+mockNuxtImport('useRuntimeConfig', () => () => ({
+  public: { apiBase: '/api', siteUrl: 'https://public.ntagging.test' },
+  apiBaseInternal: 'http://backend.internal/api'
+}))
 
 const getCategories = vi.fn()
 const getProducts = vi.fn()
@@ -147,7 +151,10 @@ describe('英文公共页面', () => {
     expect(wrapper.get('a[href="/uploads/rfid-project-tag.pdf"]').attributes('target')).toBe('_blank')
     const whatsapp = new URL(wrapper.get('a[data-testid="product-whatsapp"]').attributes('href'))
     expect(whatsapp.searchParams.get('text')).toContain('RFID Project Tag (SKU: RF-101)')
-    expect(whatsapp.searchParams.get('text')).toContain('/products/rfid-project-tag')
+    expect(whatsapp.searchParams.get('text')).toContain(
+      'https://public.ntagging.test/products/rfid-project-tag'
+    )
+    expect(whatsapp.searchParams.get('text')).not.toContain('http://localhost')
     expect(wrapper.text()).not.toMatch(/\$|add to cart|buy now/i)
   })
 
