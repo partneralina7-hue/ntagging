@@ -12,6 +12,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -84,13 +86,17 @@ class CatalogDatabaseIntegrationTest {
             JsonNode categoryPage = objectMapper.readTree(categoryResponse);
             assertThat(categoryPage.fieldNames()).toIterable()
                     .containsExactlyInAnyOrder("records", "total", "page", "size", "totalPages");
-            assertThat(categoryPage.path("total").asLong()).isEqualTo(3);
+            assertThat(categoryPage.path("total").asLong()).isEqualTo(5);
             assertThat(categoryPage.path("records").get(0).path("slug").asText())
                     .isEqualTo(fixture.featuredProductSlug());
             assertThat(categoryPage.path("records").get(1).path("slug").asText())
                     .isEqualTo(fixture.newerProductSlug());
             assertThat(categoryPage.path("records").get(2).path("slug").asText())
                     .isEqualTo(fixture.olderProductSlug());
+            assertThat(categoryPage.path("records").get(3).path("slug").asText())
+                    .isEqualTo(fixture.tieNewerProductSlug());
+            assertThat(categoryPage.path("records").get(4).path("slug").asText())
+                    .isEqualTo(fixture.tieOlderProductSlug());
             assertThat(categoryPage.path("records").get(0).path("id").isTextual()).isTrue();
             assertThat(categoryPage.path("records").get(0).path("categoryId").isTextual()).isTrue();
 
@@ -104,6 +110,10 @@ class CatalogDatabaseIntegrationTest {
             mockMvc.perform(get("/api/products").param("keyword", fixture.keywordBySummary()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.total").value(1));
+            mockMvc.perform(get("/api/products").param("keyword", fixture.literalLikeKeyword()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.total").value(1))
+                    .andExpect(jsonPath("$.records[0].slug").value(fixture.literalLikeProductSlug()));
 
             mockMvc.perform(get("/api/products").param("application", fixture.application()))
                     .andExpect(status().isOk())
@@ -119,6 +129,15 @@ class CatalogDatabaseIntegrationTest {
                     .andExpect(jsonPath("$.records.length()").value(2));
             mockMvc.perform(get("/api/products").param("size", "49"))
                     .andExpect(status().isBadRequest());
+            mockMvc.perform(get("/api/products").param("size", "0"))
+                    .andExpect(status().isBadRequest());
+            mockMvc.perform(get("/api/products").param("page", "-1"))
+                    .andExpect(status().isBadRequest());
+
+            // 使用停用分类的唯一 slug 精确查询，避免默认第一页恰好未出现该商品造成假阳性。
+            mockMvc.perform(get("/api/products").param("category", fixture.disabledCategorySlug()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.total").value(0));
 
             String allVisible = mockMvc.perform(get("/api/products"))
                     .andExpect(status().isOk())
@@ -127,6 +146,24 @@ class CatalogDatabaseIntegrationTest {
                     .doesNotContain(fixture.draftProductSlug())
                     .doesNotContain(fixture.disabledCategoryProductSlug());
         });
+    }
+
+    @Test
+    void errorDispatcherRemainsAnonymousButOrdinaryProtectedPathsRequireAuthentication() throws Exception {
+        mockMvc.perform(get("/error")
+                        .with(request -> {
+                            request.setDispatcherType(DispatcherType.ERROR);
+                            return request;
+                        })
+                        .requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)
+                        .requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/api/private"))
+                .andExpect(status().isNotFound());
+
+        // 只放行 ERROR 二次分派；普通 REQUEST 访问 /error 或其它未授权路径仍必须认证。
+        mockMvc.perform(get("/error"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/private"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -170,9 +207,13 @@ class CatalogDatabaseIntegrationTest {
         String olderSlug = prefix + "_product_older";
         String draftSlug = prefix + "_product_draft";
         String disabledProductSlug = prefix + "_product_disabled_category";
+        String tieOlderSlug = prefix + "_product_tie_older";
+        String tieNewerSlug = prefix + "_product_tie_newer";
+        String literalLikeSlug = prefix + "_product_literal_like";
         String nameKeyword = prefix + "_NameNeedle";
         String skuKeyword = prefix + "_SkuNeedle";
         String summaryKeyword = prefix + "_SummaryNeedle";
+        String literalLikeKeyword = prefix + "_Literal%_!Needle";
 
         insertProduct(primaryCategoryId, prefix + "_SKU_FEATURED", nameKeyword, featuredSlug,
                 "Featured summary", "[\"" + application + "\",\"Logistics\"]", true, 20, true,
@@ -181,14 +222,23 @@ class CatalogDatabaseIntegrationTest {
                 "Newer summary", "[\"Industrial\"]", false, 1, true, baseTime.plusSeconds(30));
         insertProduct(primaryCategoryId, prefix + "_SKU_OLDER", prefix + " Older", olderSlug,
                 summaryKeyword, "[\"Industrial\"]", false, 1, true, baseTime.plusSeconds(20));
+        insertProduct(primaryCategoryId, prefix + "_SKU_TIE_OLDER", prefix + " Tie Older", tieOlderSlug,
+                "Tie summary", "[\"Industrial\"]", false, 2, true, baseTime.plusSeconds(60));
+        insertProduct(primaryCategoryId, prefix + "_SKU_TIE_NEWER", prefix + " Tie Newer", tieNewerSlug,
+                "Tie summary", "[\"Industrial\"]", false, 2, true, baseTime.plusSeconds(60));
         insertProduct(primaryCategoryId, prefix + "_SKU_DRAFT", prefix + " Draft", draftSlug,
                 "Draft summary", "[\"Retail\"]", false, 0, false, baseTime.plusSeconds(40));
         insertProduct(disabledCategoryId, prefix + "_SKU_DISABLED", prefix + " Hidden", disabledProductSlug,
                 "Disabled category summary", "[\"Retail\"]", true, 0, true, baseTime.plusSeconds(50));
+        insertProduct(alphaCategoryId, prefix + "_SKU_LITERAL", literalLikeKeyword, literalLikeSlug,
+                "Literal LIKE summary", "[\"Industrial\"]", false, 0, true, baseTime.plusSeconds(70));
+        insertProduct(alphaCategoryId, prefix + "_SKU_DECOY", prefix + "_LiteralABCX!Needle",
+                prefix + "_product_like_decoy", "LIKE decoy summary", "[\"Industrial\"]",
+                false, 0, true, baseTime.plusSeconds(80));
 
         return new Fixture(prefix, prefix + "_cat_alpha", prefix + "_cat_primary", prefix + "_cat_disabled",
-                featuredSlug, newerSlug, olderSlug, draftSlug, disabledProductSlug,
-                nameKeyword, skuKeyword, summaryKeyword, application);
+                featuredSlug, newerSlug, olderSlug, tieOlderSlug, tieNewerSlug, draftSlug, disabledProductSlug,
+                nameKeyword, skuKeyword, summaryKeyword, literalLikeKeyword, literalLikeSlug, application);
     }
 
     private long insertCategory(String slug, String name, int sortOrder, boolean published, Long parentId) {
@@ -252,11 +302,15 @@ class CatalogDatabaseIntegrationTest {
             String featuredProductSlug,
             String newerProductSlug,
             String olderProductSlug,
+            String tieOlderProductSlug,
+            String tieNewerProductSlug,
             String draftProductSlug,
             String disabledCategoryProductSlug,
             String keywordByName,
             String keywordBySku,
             String keywordBySummary,
+            String literalLikeKeyword,
+            String literalLikeProductSlug,
             String application
     ) {
     }

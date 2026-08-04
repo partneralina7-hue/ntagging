@@ -26,7 +26,7 @@ public class ProductService {
     public ProductPageResponse findPublishedProducts(
             String category, String keyword, String application, int page, int size) {
         Page<Product> products = productRepository.findPublishedCatalog(
-                normalize(category), normalize(keyword), normalize(application), PageRequest.of(page, size));
+                normalize(category), normalizeKeyword(keyword), normalize(application), PageRequest.of(page, size));
 
         List<ProductSummaryResponse> records = products.getContent().stream()
                 .map(this::toSummary)
@@ -83,5 +83,16 @@ public class ProductService {
 
     private String normalize(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private String normalizeKeyword(String value) {
+        String normalized = normalize(value);
+        if (normalized == null) {
+            return null;
+        }
+        // Repository 统一使用 ! 作为 LIKE 转义符；先转义自身，再转义两个 SQL 通配符。
+        return normalized.replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
     }
 }

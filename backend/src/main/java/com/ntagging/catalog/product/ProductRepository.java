@@ -21,9 +21,9 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND c.published = TRUE
               AND (:category IS NULL OR c.slug = :category)
               AND (:keyword IS NULL
-                   OR LOWER(p.name) LIKE CONCAT('%', LOWER(:keyword), '%')
-                   OR LOWER(p.sku) LIKE CONCAT('%', LOWER(:keyword), '%')
-                   OR LOWER(COALESCE(p.summary, '')) LIKE CONCAT('%', LOWER(:keyword), '%'))
+                   OR LOWER(p.name) LIKE CONCAT('%', LOWER(:keyword), '%') ESCAPE '!'
+                   OR LOWER(p.sku) LIKE CONCAT('%', LOWER(:keyword), '%') ESCAPE '!'
+                   OR LOWER(COALESCE(p.summary, '')) LIKE CONCAT('%', LOWER(:keyword), '%') ESCAPE '!')
               AND (:application IS NULL
                    OR JSON_CONTAINS(p.applications, JSON_QUOTE(:application), '$') = 1)
             ORDER BY p.featured DESC, p.sort_order ASC, p.created_at DESC, p.id DESC
@@ -36,9 +36,9 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
                       AND c.published = TRUE
                       AND (:category IS NULL OR c.slug = :category)
                       AND (:keyword IS NULL
-                           OR LOWER(p.name) LIKE CONCAT('%', LOWER(:keyword), '%')
-                           OR LOWER(p.sku) LIKE CONCAT('%', LOWER(:keyword), '%')
-                           OR LOWER(COALESCE(p.summary, '')) LIKE CONCAT('%', LOWER(:keyword), '%'))
+                           OR LOWER(p.name) LIKE CONCAT('%', LOWER(:keyword), '%') ESCAPE '!'
+                           OR LOWER(p.sku) LIKE CONCAT('%', LOWER(:keyword), '%') ESCAPE '!'
+                           OR LOWER(COALESCE(p.summary, '')) LIKE CONCAT('%', LOWER(:keyword), '%') ESCAPE '!')
                       AND (:application IS NULL
                            OR JSON_CONTAINS(p.applications, JSON_QUOTE(:application), '$') = 1)
                     """,
