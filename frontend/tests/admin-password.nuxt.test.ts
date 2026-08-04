@@ -57,6 +57,34 @@ describe('后台修改密码', () => {
     expect(wrapper.text()).not.toContain('New-Secret-57!')
   })
 
+  it('仅接受 12 到 72 位可打印 ASCII，并在边界校验前不发送请求', async () => {
+    const wrapper = await mountSuspended(AdminPasswordForm)
+    await wrapper.get('#current-password').setValue('Current-Secret-42!')
+
+    for (const invalidPassword of [
+      'Valid-Secret-42!é',
+      'Valid Secret-42!',
+      `Aa1!${'x'.repeat(69)}`
+    ]) {
+      await wrapper.get('#new-password').setValue(invalidPassword)
+      await wrapper.get('#confirm-password').setValue(invalidPassword)
+      await wrapper.get('form').trigger('submit')
+      expect(wrapper.get('#new-password-error').text()).toContain('printable ASCII')
+    }
+    expect(api.changePassword).not.toHaveBeenCalled()
+
+    const exact72Characters = `Aa1!${'x'.repeat(68)}`
+    api.changePassword.mockResolvedValue(undefined)
+    await wrapper.get('#new-password').setValue(exact72Characters)
+    await wrapper.get('#confirm-password').setValue(exact72Characters)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.changePassword).toHaveBeenCalledWith({
+      currentPassword: 'Current-Secret-42!',
+      newPassword: exact72Characters
+    })
+  })
+
   it('当前密码错误显示安全错误，不清空新密码或导航', async () => {
     api.changePassword.mockRejectedValue({ statusCode: 400, message: 'Current password is incorrect.' })
     const wrapper = await mountSuspended(AdminPasswordForm)

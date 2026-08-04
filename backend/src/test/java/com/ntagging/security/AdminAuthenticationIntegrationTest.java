@@ -377,6 +377,38 @@ class AdminAuthenticationIntegrationTest {
     }
 
     @Test
+    void passwordChangeRejectsNonAsciiSpaceAndSeventyThreeBeforeBcryptThenAcceptsSeventyTwo() throws Exception {
+        withAdmin(true, fixture -> {
+            AuthenticatedClient client = login(fixture, "127.0.0.64");
+            for (String invalidPassword : List.of(
+                    "Valid-Secret-42!é",
+                    "Valid Secret-42!",
+                    "Aa1!" + "x".repeat(69))) {
+                mockMvc.perform(put("/api/admin/auth/password")
+                                .session(client.session())
+                                .cookie(client.csrf().cookie())
+                                .header(client.csrf().headerName(), client.csrf().token())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(passwordJson(fixture.password(), invalidPassword)))
+                        .andExpect(status().isBadRequest());
+            }
+
+            String exactSeventyTwoCharacters = "Aa1!" + "x".repeat(68);
+            mockMvc.perform(put("/api/admin/auth/password")
+                            .session(client.session())
+                            .cookie(client.csrf().cookie())
+                            .header(client.csrf().headerName(), client.csrf().token())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(passwordJson(fixture.password(), exactSeventyTwoCharacters)))
+                    .andExpect(status().isNoContent());
+
+            String storedHash = jdbcTemplate.queryForObject(
+                    "SELECT password_hash FROM admin_users WHERE username = ?", String.class, fixture.username());
+            assertThat(passwordEncoder.matches(exactSeventyTwoCharacters, storedHash)).isTrue();
+        });
+    }
+
+    @Test
     void logoutRequiresAuthenticationAndCsrfThenInvalidatesSessionAndDeletesCookie() throws Exception {
         withAdmin(true, fixture -> {
             Csrf anonymousCsrf = csrf();

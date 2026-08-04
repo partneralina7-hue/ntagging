@@ -65,7 +65,7 @@ ntagging
 | `STORAGE_ROOT` | 是 | 本地上传绝对根目录，进程需有读写权限 |
 | `SESSION_COOKIE_SECURE` | 否 | 默认 `true`；仅本机 HTTP 调试时显式设为 `false` |
 | `ADMIN_BOOTSTRAP_USERNAME` | 首次可选 | 与密码成对临时设置，用于空表首管理员初始化 |
-| `ADMIN_BOOTSTRAP_PASSWORD` | 首次可选 | 12–72 位且包含大小写字母、数字和符号 |
+| `ADMIN_BOOTSTRAP_PASSWORD` | 首次可选 | 12–72 位无空格可打印 ASCII，且包含 ASCII 大小写字母、数字和符号 |
 
 ### 前端
 

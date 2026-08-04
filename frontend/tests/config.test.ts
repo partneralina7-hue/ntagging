@@ -51,6 +51,10 @@ describe('Nuxt 基础配置', () => {
       'referrer-policy': 'strict-origin-when-cross-origin',
       'permissions-policy': 'camera=(), microphone=(), geolocation=()'
     })
+    expect(nuxtConfig.routeRules['/admin/**']).toMatchObject({
+      ssr: false,
+      headers: { 'x-robots-tag': 'noindex, nofollow' }
+    })
   })
 
   it('规范化公开站点地址为无尾斜杠的绝对 HTTP(S) URL', async () => {

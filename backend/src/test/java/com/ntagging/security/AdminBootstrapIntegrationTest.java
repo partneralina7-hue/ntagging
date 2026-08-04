@@ -1,7 +1,6 @@
 package com.ntagging.security;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,70 +43,80 @@ class AdminBootstrapIntegrationTest {
 
     private final List<String> createdUsernames = new ArrayList<>();
 
-    @BeforeEach
-    void requireAnEmptyAdministratorTableWithoutTouchingExistingData() {
-        assertThat(adminUserRepository.count())
-                .as("共享 SIT 存在非本测试管理员时必须停止，不能删除或覆盖既有数据")
-                .isZero();
-    }
-
     @AfterEach
-    void cleanOnlyRandomTask7AdministratorsAndVerifyZeroResidue() {
+    void cleanOnlyExactRandomTask7AdministratorsAndVerifyTheirAbsence() {
         for (String username : createdUsernames) {
             jdbcTemplate.update("DELETE FROM admin_users WHERE username = ?", username);
+            Integer residue = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM admin_users WHERE username = ?", Integer.class, username);
+            assertThat(residue).as("本测试随机管理员必须精确清理").isZero();
         }
-        Integer residue = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM admin_users WHERE username LIKE ? ESCAPE '='",
-                Integer.class,
-                "codex=_t7=_%");
-        assertThat(residue).isZero();
     }
 
     @Test
     void runnerCreatesTheFirstEnabledAdministratorWithNormalizedUsernameAndBcryptHash() throws Exception {
+        List<AdminSnapshot> baseline = readAdminSnapshots();
         String username = randomUsername();
-        String password = "Bootstrap-Secret-73!";
+        String password = "Aa1!" + "x".repeat(68);
         AdminBootstrapRunner runner = new AdminBootstrapRunner(bootstrapService, "  " + username.toUpperCase() + "  ", password);
 
         runner.run(null);
 
-        AdminUser saved = adminUserRepository.findByUsername(username).orElseThrow();
-        assertThat(saved.isEnabled()).isTrue();
-        assertThat(saved.getPasswordHash()).doesNotContain(password);
-        assertThat(passwordEncoder.matches(password, saved.getPasswordHash())).isTrue();
+        if (baseline.isEmpty()) {
+            AdminUser saved = adminUserRepository.findByUsername(username).orElseThrow();
+            assertThat(saved.isEnabled()).isTrue();
+            assertThat(saved.getPasswordHash()).doesNotContain(password);
+            assertThat(passwordEncoder.matches(password, saved.getPasswordHash())).isTrue();
+        } else {
+            assertThat(adminUserRepository.findByUsername(username)).isEmpty();
+            assertBaselineUnchanged(baseline);
+        }
     }
 
     @Test
     void existingAdministratorIsNeverOverwrittenAndNoSecondAccountIsCreated() {
-        String existingUsername = randomUsername();
-        String existingPassword = "Existing-Secret-61!";
-        String existingHash = passwordEncoder.encode(existingPassword);
-        insertAdmin(existingUsername, existingHash);
+        List<AdminSnapshot> baseline = readAdminSnapshots();
+        if (baseline.isEmpty()) {
+            String existingUsername = randomUsername();
+            insertAdmin(existingUsername, passwordEncoder.encode("Existing-Secret-61!"));
+            baseline = readAdminSnapshots();
+        }
         String attemptedUsername = randomUsername();
 
         assertThat(bootstrapService.bootstrap(attemptedUsername, "Another-Secret-84!")).isFalse();
 
-        assertThat(adminUserRepository.count()).isEqualTo(1);
-        assertThat(adminUserRepository.findByUsername(existingUsername).orElseThrow().getPasswordHash()).isEqualTo(existingHash);
         assertThat(adminUserRepository.findByUsername(attemptedUsername)).isEmpty();
+        assertBaselineUnchanged(baseline);
     }
 
     @Test
     void missingPairedConfigurationAndWeakPasswordFailWithoutLeakingValuesOrWritingRows() {
+        List<AdminSnapshot> baseline = readAdminSnapshots();
         String username = randomUsername();
         assertThatThrownBy(() -> new AdminBootstrapRunner(bootstrapService, username, "").run(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("both")
                 .hasMessageNotContaining(username);
 
-        assertThatThrownBy(() -> bootstrapService.bootstrap(username, "weak-password"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageNotContaining("weak-password");
-        assertThat(adminUserRepository.count()).isZero();
+        if (baseline.isEmpty()) {
+            for (String invalidPassword : List.of(
+                    "weak-password",
+                    "Valid-Secret-42!é",
+                    "Aa1!" + "x".repeat(69))) {
+                assertThatThrownBy(() -> bootstrapService.bootstrap(username, invalidPassword))
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageNotContaining(invalidPassword);
+            }
+            assertThat(adminUserRepository.findByUsername(username)).isEmpty();
+        } else {
+            assertThat(bootstrapService.bootstrap(username, "weak-password")).isFalse();
+            assertBaselineUnchanged(baseline);
+        }
     }
 
     @Test
     void concurrentFirstStartupCreatesAtMostOneAdministrator() throws Exception {
+        List<AdminSnapshot> baseline = readAdminSnapshots();
         String usernameOne = randomUsername();
         String usernameTwo = randomUsername();
         CyclicBarrier startTogether = new CyclicBarrier(2);
@@ -122,9 +131,19 @@ class AdminBootstrapIntegrationTest {
                 return bootstrapService.bootstrap(usernameTwo, "Concurrent-Secret-52!");
             });
 
-            assertThat(List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder(true, false);
-            assertThat(adminUserRepository.count()).isEqualTo(1);
+            List<Boolean> results = List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+            if (baseline.isEmpty()) {
+                assertThat(results).containsExactlyInAnyOrder(true, false);
+                long createdCount = List.of(usernameOne, usernameTwo).stream()
+                        .filter(username -> adminUserRepository.findByUsername(username).isPresent())
+                        .count();
+                assertThat(createdCount).isEqualTo(1);
+            } else {
+                assertThat(results).containsOnly(false);
+                assertThat(adminUserRepository.findByUsername(usernameOne)).isEmpty();
+                assertThat(adminUserRepository.findByUsername(usernameTwo)).isEmpty();
+                assertBaselineUnchanged(baseline);
+            }
         } finally {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
@@ -142,5 +161,32 @@ class AdminBootstrapIntegrationTest {
                         INSERT INTO admin_users(username, password_hash, enabled, created_at, updated_at)
                         VALUES (?, ?, TRUE, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
                         """, username, passwordHash);
+    }
+
+    /** 只读记录测试开始时的合法管理员事实，用于证明非空共享库走严格 no-op，且不输出密码摘要。 */
+    private List<AdminSnapshot> readAdminSnapshots() {
+        return jdbcTemplate.query(
+                "SELECT id, username, password_hash, enabled FROM admin_users ORDER BY id",
+                (resultSet, rowNumber) -> new AdminSnapshot(
+                        resultSet.getLong("id"),
+                        resultSet.getString("username"),
+                        resultSet.getString("password_hash"),
+                        resultSet.getBoolean("enabled")));
+    }
+
+    private void assertBaselineUnchanged(List<AdminSnapshot> baseline) {
+        assertThat(adminUserRepository.count()).isEqualTo(baseline.size());
+        for (int index = 0; index < baseline.size(); index++) {
+            AdminSnapshot snapshot = baseline.get(index);
+            Integer matchingRows = jdbcTemplate.queryForObject("""
+                            SELECT COUNT(*) FROM admin_users
+                            WHERE id = ? AND username = ? AND password_hash = ? AND enabled = ?
+                            """, Integer.class,
+                    snapshot.id(), snapshot.username(), snapshot.passwordHash(), snapshot.enabled());
+            assertThat(matchingRows).as("基线管理员第 %s 行必须保持不变", index).isEqualTo(1);
+        }
+    }
+
+    private record AdminSnapshot(long id, String username, String passwordHash, boolean enabled) {
     }
 }

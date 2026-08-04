@@ -10,20 +10,47 @@ interface ProductPage {
 type CatalogFetcher = <T>(url: string, options: { query: { page: number, size: number } }) => Promise<T>
 
 const PUBLIC_PATHS = ['/', '/products', '/about', '/contact', '/privacy', '/cookies', '/terms']
+const PAGE_SIZE = 48
+const MAX_PAGES = 1_000
+const MAX_SITEMAP_URLS = 50_000
+
+function validateProductPage(response: unknown, requestedPage: number, expectedTotalPages: number | null): ProductPage {
+  if (!response || typeof response !== 'object') {
+    throw new Error('Catalog returned an invalid page.')
+  }
+  const page = response as Partial<ProductPage>
+  if (!Array.isArray(page.records)
+    || !Number.isInteger(page.page)
+    || page.page !== requestedPage
+    || !Number.isFinite(page.totalPages)
+    || !Number.isInteger(page.totalPages)
+    || page.totalPages! < 0
+    || page.totalPages! > MAX_PAGES
+    || (expectedTotalPages !== null && page.totalPages !== expectedTotalPages)
+    || page.records.length > PAGE_SIZE
+    || (page.totalPages === 0 && page.records.length > 0)) {
+    throw new Error('Catalog pagination metadata is invalid or changed during traversal.')
+  }
+  if (page.records.some(product => !product || typeof product.slug !== 'string' || !product.slug.trim())) {
+    throw new Error('Catalog returned an invalid product slug.')
+  }
+  return page as ProductPage
+}
 
 /** 目录分页大小锁定为后端允许的最大值 48，直到消费完响应声明的全部页。 */
 export async function fetchPublishedProductSlugs(fetcher: CatalogFetcher, apiBaseInternal: string): Promise<string[]> {
   const slugs: string[] = []
-  let page = 0
-  let totalPages = 1
-  while (page < totalPages) {
-    const response = await fetcher<ProductPage>(`${apiBaseInternal.replace(/\/$/, '')}/products`, {
-      query: { page, size: 48 }
+  let requestedPage = 0
+  let expectedTotalPages: number | null = null
+  do {
+    const rawResponse = await fetcher<unknown>(`${apiBaseInternal.replace(/\/$/, '')}/products`, {
+      query: { page: requestedPage, size: PAGE_SIZE }
     })
+    const response = validateProductPage(rawResponse, requestedPage, expectedTotalPages)
+    expectedTotalPages ??= response.totalPages
     response.records.forEach(product => slugs.push(product.slug))
-    totalPages = Math.max(0, response.totalPages)
-    page += 1
-  }
+    requestedPage += 1
+  } while (requestedPage < (expectedTotalPages ?? 0))
   return slugs
 }
 
@@ -35,11 +62,14 @@ function escapeXml(value: string): string {
 
 export function buildSitemapXml(siteUrl: string, productSlugs: string[]): string {
   const normalizedSiteUrl = normalizeSiteUrl(siteUrl)
-  const urls = [
+  const urls = [...new Set([
     ...PUBLIC_PATHS.map(path => buildCanonicalUrl(normalizedSiteUrl, path)),
     ...productSlugs.map(slug => buildCanonicalUrl(normalizedSiteUrl, `/products/${encodeURIComponent(slug)}`))
-  ]
-  const entries = [...new Set(urls)].map(url => `  <url><loc>${escapeXml(url)}</loc></url>`).join('\n')
+  ])]
+  if (urls.length > MAX_SITEMAP_URLS) {
+    throw new Error('Sitemap exceeds the 50000 URL protocol limit.')
+  }
+  const entries = urls.map(url => `  <url><loc>${escapeXml(url)}</loc></url>`).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`
 }
 

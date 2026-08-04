@@ -44,9 +44,45 @@ describe('SEO 服务端输出', () => {
       .rejects.toMatchObject({ statusCode: 503 })
   })
 
+  it.each([
+    ['非对象响应', null],
+    ['非数组 records', { records: null, page: 0, totalPages: 1 }],
+    ['非整数页码', { records: [], page: 0.5, totalPages: 1 }],
+    ['NaN 总页数', { records: [], page: 0, totalPages: Number.NaN }],
+    ['负数总页数', { records: [], page: 0, totalPages: -1 }],
+    ['超过 1000 页', { records: [], page: 0, totalPages: 1001 }],
+    ['单页超过 48 条', { records: Array.from({ length: 49 }, (_, index) => ({ slug: `tag-${index}` })), page: 0, totalPages: 1 }],
+    ['空 slug', { records: [{ slug: '' }], page: 0, totalPages: 1 }]
+  ])('Sitemap 对 %s 返回 503', async (_label, response) => {
+    const fetcher = vi.fn().mockResolvedValue(response)
+    await expect(loadSitemapXml(fetcher, 'http://backend.internal/api', 'https://ntagging.test'))
+      .rejects.toMatchObject({ statusCode: 503 })
+  })
+
+  it('Sitemap 拒绝停滞页码与分页期间变化的总页数', async () => {
+    const stalledFetcher = vi.fn()
+      .mockResolvedValueOnce({ records: [{ slug: 'one' }], page: 0, totalPages: 2 })
+      .mockResolvedValueOnce({ records: [{ slug: 'two' }], page: 0, totalPages: 2 })
+    await expect(loadSitemapXml(stalledFetcher, 'http://backend.internal/api', 'https://ntagging.test'))
+      .rejects.toMatchObject({ statusCode: 503 })
+
+    const changedTotalFetcher = vi.fn()
+      .mockResolvedValueOnce({ records: [{ slug: 'one' }], page: 0, totalPages: 2 })
+      .mockResolvedValueOnce({ records: [{ slug: 'two' }], page: 1, totalPages: 3 })
+    await expect(loadSitemapXml(changedTotalFetcher, 'http://backend.internal/api', 'https://ntagging.test'))
+      .rejects.toMatchObject({ statusCode: 503 })
+  })
+
+  it('Sitemap 拒绝超过协议 50000 URL 上限的输出', () => {
+    const slugs = Array.from({ length: 50_000 }, (_, index) => `tag-${index}`)
+    expect(() => buildSitemapXml('https://ntagging.test', slugs)).toThrow()
+  })
+
   it('robots 允许公共站点、禁止后台与 API，并引用同源 Sitemap', () => {
     const robots = buildRobotsText('https://ntagging.test')
-    expect(robots).toContain('Disallow: /admin/')
+    const lines = robots.split('\n')
+    expect(lines).toContain('Disallow: /admin')
+    expect(lines).toContain('Disallow: /admin/')
     expect(robots).toContain('Disallow: /api/')
     expect(robots).toContain('Sitemap: https://ntagging.test/sitemap.xml')
   })
