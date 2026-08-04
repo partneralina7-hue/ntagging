@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const originalApiBase = process.env.NUXT_PUBLIC_API_BASE
 const originalInternalApiBase = process.env.NUXT_API_BASE_INTERNAL
+const originalSiteUrl = process.env.NUXT_PUBLIC_SITE_URL
 
 /**
  * 每次导入前清空 Nuxt 配置模块缓存，确保断言读取的是当前测试环境变量，而不是前一个用例的结果。
@@ -22,6 +23,11 @@ afterEach(() => {
   } else {
     process.env.NUXT_API_BASE_INTERNAL = originalInternalApiBase
   }
+  if (originalSiteUrl === undefined) {
+    delete process.env.NUXT_PUBLIC_SITE_URL
+  } else {
+    process.env.NUXT_PUBLIC_SITE_URL = originalSiteUrl
+  }
   vi.resetModules()
 })
 
@@ -37,7 +43,22 @@ describe('Nuxt 基础配置', () => {
     expect(nuxtConfig.ssr).toBe(true)
     expect(nuxtConfig.runtimeConfig.public.apiBase).toBe('/api')
     expect(nuxtConfig.runtimeConfig.apiBaseInternal).toBe('http://localhost:8080/api')
+    expect(nuxtConfig.runtimeConfig.public.siteUrl).toBe('http://localhost:3000')
     expect(nuxtConfig.app.head.title).toContain('ntagging')
+    expect(nuxtConfig.routeRules['/**'].headers).toMatchObject({
+      'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+      'permissions-policy': 'camera=(), microphone=(), geolocation=()'
+    })
+  })
+
+  it('规范化公开站点地址为无尾斜杠的绝对 HTTP(S) URL', async () => {
+    process.env.NUXT_PUBLIC_SITE_URL = 'https://www.ntagging.test///'
+    expect((await loadNuxtConfig()).runtimeConfig.public.siteUrl).toBe('https://www.ntagging.test')
+
+    process.env.NUXT_PUBLIC_SITE_URL = 'ftp://invalid.example'
+    expect((await loadNuxtConfig()).runtimeConfig.public.siteUrl).toBe('http://localhost:3000')
   })
 
   it('使用明确设置的公开 API 环境变量', async () => {

@@ -44,7 +44,7 @@ function pageLink(pageIndex: number) {
   return { path: '/products', query }
 }
 
-useSeoMeta({ title: 'Products | ntagging', description: 'Browse published electronic tags, RFID products and wristbands.' })
+usePageSeo({ title: 'Products | ntagging', description: 'Browse published electronic tags, RFID products and wristbands.', path: '/products' })
 </script>
 
 <template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-useSeoMeta({ title: 'About Us | ntagging', description: 'Learn how ntagging supports international B2B product inquiries for electronic tags, RFID and wristbands.' })
+usePageSeo({ title: 'About Us | ntagging', description: 'Learn how ntagging supports international B2B product inquiries for electronic tags, RFID and wristbands.', path: '/about' })
 </script>
 
 <template>

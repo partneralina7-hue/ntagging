@@ -2,7 +2,7 @@
 import InquiryForm from '../components/inquiry/InquiryForm.vue'
 
 const { email, emailUrl, whatsappUrl } = useContact()
-useSeoMeta({ title: 'Contact | ntagging', description: 'Send a B2B product inquiry to ntagging by form, email or WhatsApp.' })
+usePageSeo({ title: 'Contact | ntagging', description: 'Send a B2B product inquiry to ntagging by form, email or WhatsApp.', path: '/contact' })
 </script>
 
 <template>

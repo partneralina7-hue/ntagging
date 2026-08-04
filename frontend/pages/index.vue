@@ -11,9 +11,10 @@ const { data: productPage, error: productError, status: productStatus, refresh: 
 )
 const featuredProducts = computed(() => productPage.value?.records.filter(item => item.featured) ?? [])
 
-useSeoMeta({
+usePageSeo({
   title: 'Electronic Tags, RFID & Wristbands | ntagging',
-  description: 'Explore electronic tags, RFID products and wristbands for international B2B product inquiries.'
+  description: 'Explore electronic tags, RFID products and wristbands for international B2B product inquiries.',
+  path: '/'
 })
 </script>
 

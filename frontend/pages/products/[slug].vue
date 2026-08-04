@@ -5,6 +5,7 @@ import ProductImage from '../../components/catalog/ProductImage.vue'
 import { buildWhatsAppUrl } from '../../composables/useContact'
 import { useCatalogService } from '../../services/catalog'
 import { toProductRouteError } from '../../utils/productPageError'
+import { buildProductJsonLd } from '../../utils/seo'
 
 const route = useRoute()
 const requestUrl = useRequestURL()
@@ -40,10 +41,26 @@ const whatsappUrl = computed(() => product.value ? buildWhatsAppUrl({
   pageUrl: new URL(route.fullPath, requestUrl.origin).toString()
 }) : buildWhatsAppUrl())
 
-useSeoMeta({
-  title: () => product.value?.seoTitle || product.value?.name || 'Product | ntagging',
-  description: () => product.value?.seoDescription || product.value?.summary || 'Review product information and start an inquiry with ntagging.'
+const productTitle = computed(() => product.value?.seoTitle || product.value?.name || 'Product | ntagging')
+const productDescription = computed(() => product.value?.seoDescription || product.value?.summary || 'Review product information and start an inquiry with ntagging.')
+const { canonical } = usePageSeo({
+  title: productTitle,
+  description: productDescription,
+  path: computed(() => `/products/${encodeURIComponent(slug.value)}`)
 })
+const config = useRuntimeConfig()
+const productJsonLd = computed(() => product.value ? buildProductJsonLd(String(config.public.siteUrl), {
+  name: product.value.name,
+  description: productDescription.value,
+  sku: product.value.sku,
+  categoryName: product.value.categoryName,
+  mainImageUrl: product.value.mainImageUrl,
+  slug: product.value.slug
+}) : '')
+useHead(() => ({
+  link: [{ rel: 'canonical', href: canonical.value }],
+  script: productJsonLd.value ? [{ type: 'application/ld+json', innerHTML: productJsonLd.value }] : []
+}))
 </script>
 
 <template>

@@ -95,6 +95,7 @@ async function submit() {
         <div class="field field--wide"><label for="inquiry-message">Message *</label><textarea id="inquiry-message" v-model="form.message" rows="6" required maxlength="5000" placeholder="Product, application, specifications and target quantity" /></div>
       </div>
       <div class="honeypot" aria-hidden="true"><label for="inquiry-website">Website</label><input id="inquiry-website" v-model="form.website" tabindex="-1" autocomplete="off"></div>
+      <p class="form-privacy">We use these details to respond to your inquiry. See our <NuxtLink to="/privacy">Privacy Policy</NuxtLink>.</p>
       <button class="button" type="submit" :disabled="submitting">{{ submitting ? 'Sending…' : 'Send inquiry' }}</button>
     </form>
   </section>

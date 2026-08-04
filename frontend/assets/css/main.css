@@ -183,6 +183,16 @@ p { color: var(--ink-soft); }
 .form-message--error { color: #8a1c1c; background: #fff0f0; }
 .form-message--success { color: #0b6543; background: #ebfaf3; }
 .honeypot { position: absolute !important; left: -10000px !important; width: 1px; height: 1px; overflow: hidden; }
+.form-privacy { margin: 18px 0 0; color: #526b80; font-size: .88rem; }
+
+.policy-content { max-width: 820px; }
+.policy-content h2 { margin-top: 34px; font-size: 1.5rem; }
+.policy-content p { font-size: 1.04rem; line-height: 1.8; }
+.policy-content code { padding: 2px 5px; border-radius: 4px; background: var(--tint); }
+.error-page { min-height: 58vh; display: flex; align-items: center; }
+.cookie-notice { position: fixed; z-index: 200; right: 22px; bottom: 22px; display: flex; width: min(520px, calc(100% - 44px)); gap: 20px; align-items: center; padding: 18px 20px; border: 1px solid #afc8d8; border-radius: 12px; color: var(--ink); background: #fff; box-shadow: 0 18px 50px rgba(7,25,45,.2); }
+.cookie-notice p { margin: 0; font-size: .9rem; }
+.cookie-notice .button { flex: none; }
 
 .site-footer { padding-top: 70px; color: #c3d0dc; background: #07192d; }
 .site-footer__grid { display: grid; grid-template-columns: 1.5fr .75fr 1fr; gap: 70px; padding-bottom: 52px; }
@@ -313,6 +323,12 @@ p { color: var(--ink-soft); }
 .admin-login-card h1 { margin-bottom: 10px; font-size: 2.5rem; }
 .admin-login-form { margin: 25px 0; }
 .admin-login-form .admin-button { width: 100%; }
+.admin-password-panel { max-width: 620px; }
+.admin-password-form .field { margin-bottom: 18px; }
+.admin-password-form .button { margin-top: 8px; }
+.field-help, .field-error { margin: 6px 0 0; font-size: .8rem; }
+.field-help { color: #526b80; }
+.field-error { color: #9a2020; font-weight: 650; }
 
 @media (max-width: 1080px) {
   .admin-split { grid-template-columns: 1fr; }
@@ -334,4 +350,5 @@ p { color: var(--ink-soft); }
   .admin-panel-heading { align-items: stretch; flex-direction: column; }
   .spec-row { grid-template-columns: 1fr; padding-bottom: 12px; border-bottom: 1px solid var(--admin-line); }
   .gallery-editor li { align-items: flex-start; flex-direction: column; }
+  .cookie-notice { right: 14px; bottom: 14px; width: calc(100% - 28px); align-items: stretch; flex-direction: column; }
 }

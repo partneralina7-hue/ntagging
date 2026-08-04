@@ -14,6 +14,9 @@ const { email, emailUrl, whatsappUrl } = useContact()
         <NuxtLink to="/products">Products</NuxtLink>
         <NuxtLink to="/about">About Us</NuxtLink>
         <NuxtLink to="/contact">Contact</NuxtLink>
+        <NuxtLink to="/privacy">Privacy</NuxtLink>
+        <NuxtLink to="/cookies">Cookies</NuxtLink>
+        <NuxtLink to="/terms">Terms</NuxtLink>
       </nav>
       <div>
         <h2>Start a conversation</h2>
