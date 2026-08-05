@@ -10,7 +10,7 @@ import type {
 interface CatalogRequestOptions {
   baseURL: string
   method: 'GET' | 'POST'
-  query?: URLSearchParams
+  query?: Record<string, string>
   body?: InquiryRequest
 }
 
@@ -25,7 +25,8 @@ export function createCatalogService(fetcher: Fetcher, baseURL: string) {
     getCategories: () => fetcher<Category[]>('/categories', { baseURL, method: 'GET' }),
 
     getProducts(filters: ProductFilters = {}) {
-      const query = new URLSearchParams()
+      // ofetch 的 query 选项必须是普通对象；URLSearchParams 会被 ufo.withQuery 当作空对象忽略。
+      const query: Record<string, string> = {}
       const values: Array<[string, string | number | undefined]> = [
         ['category', filters.category?.trim() || undefined],
         ['keyword', filters.keyword?.trim() || undefined],
@@ -34,7 +35,7 @@ export function createCatalogService(fetcher: Fetcher, baseURL: string) {
         ['size', filters.size]
       ]
       values.forEach(([name, value]) => {
-        if (value !== undefined) query.set(name, String(value))
+        if (value !== undefined) query[name] = String(value)
       })
       return fetcher<ProductPage>('/products', { baseURL, method: 'GET', query })
     },

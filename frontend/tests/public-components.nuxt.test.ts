@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ProductCard from '../components/catalog/ProductCard.vue'
 import ProductFilters from '../components/catalog/ProductFilters.vue'
+import ProductGallery from '../components/catalog/ProductGallery.vue'
 import InquiryForm from '../components/inquiry/InquiryForm.vue'
 import SiteHeader from '../components/site/SiteHeader.vue'
 
@@ -79,6 +80,68 @@ describe('公共官网组件', () => {
 
     await wrapper.get('form').trigger('reset')
     expect(wrapper.emitted('apply')?.[1]).toEqual([{ keyword: '', category: '', application: '' }])
+  })
+
+  it('商品图库可切换缩略图、打开大图并通过键盘浏览和关闭', async () => {
+    const wrapper = await mountSuspended(ProductGallery, {
+      props: {
+        mainImageUrl: '/uploads/main.webp',
+        galleryImages: ['/uploads/side.webp', '/uploads/back.webp'],
+        productName: 'RFID Project Tag'
+      },
+      attachTo: document.body
+    })
+
+    expect(wrapper.get('[data-testid="gallery-main-image"] img').attributes('src')).toBe('/uploads/main.webp')
+    await wrapper.get('[data-testid="gallery-thumbnail-1"]').trigger('click')
+    expect(wrapper.get('[data-testid="gallery-main-image"] img').attributes('src')).toBe('/uploads/side.webp')
+
+    await wrapper.get('[data-testid="gallery-zoom"]').trigger('click')
+    expect(wrapper.get('[role="dialog"]').attributes('aria-label')).toContain('RFID Project Tag')
+    expect(wrapper.get('[data-testid="gallery-lightbox-image"]').attributes('src')).toBe('/uploads/side.webp')
+    const closeButton = wrapper.get('[aria-label="Close enlarged image"]')
+    const nextButton = wrapper.get('[aria-label="Next product image"]')
+    expect(document.activeElement).toBe(closeButton.element)
+
+    closeButton.element.focus()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true }))
+    expect(document.activeElement).toBe(nextButton.element)
+    nextButton.element.focus()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+    expect(document.activeElement).toBe(closeButton.element)
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="gallery-lightbox-image"]').attributes('src')).toBe('/uploads/back.webp')
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="gallery-zoom"]').element)
+  })
+
+  it('商品变化时关闭大图并重置到新商品主图', async () => {
+    const wrapper = await mountSuspended(ProductGallery, {
+      props: {
+        mainImageUrl: '/uploads/first-main.webp',
+        galleryImages: ['/uploads/first-side.webp', '/uploads/first-back.webp'],
+        productName: 'First Product'
+      },
+      attachTo: document.body
+    })
+    await wrapper.get('[data-testid="gallery-thumbnail-2"]').trigger('click')
+    await wrapper.get('[data-testid="gallery-zoom"]').trigger('click')
+
+    await wrapper.setProps({
+      mainImageUrl: '/uploads/second-main.webp',
+      galleryImages: ['/uploads/second-side.webp', '/uploads/second-back.webp'],
+      productName: 'Second Product'
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="gallery-main-image"] img').attributes('src')).toBe('/uploads/second-main.webp')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.body.style.overflow).not.toBe('hidden')
   })
 
   it('询盘表单关联标签、阻止无效邮箱并显示错误摘要', async () => {

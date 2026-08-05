@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withQuery } from 'ufo'
 
 import {
   AdminApiError,
@@ -27,7 +28,7 @@ describe('后台管理服务', () => {
     expect(fetcher.mock.calls[2]).toEqual(['/admin/auth/session', expect.objectContaining({ method: 'GET', credentials: 'include' })])
   })
 
-  it('所有写请求复用内存 CSRF，查询由 URLSearchParams 编码且 ID 保持字符串', async () => {
+  it('所有写请求复用内存 CSRF，查询可被 $fetch 序列化且 ID 保持字符串', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce({ headerName: 'X-XSRF-TOKEN', token: 'csrf-write' })
       .mockResolvedValueOnce({ id: '9007199254740993' })
@@ -40,10 +41,10 @@ describe('后台管理服务', () => {
     expect(fetcher.mock.calls[1]).toEqual(['/admin/categories', expect.objectContaining({
       method: 'POST', credentials: 'include', headers: { 'X-XSRF-TOKEN': 'csrf-write' }
     })])
-    const query = fetcher.mock.calls[2]?.[1]?.query as URLSearchParams
-    expect(query.get('keyword')).toBe('tag + sensor?')
-    expect(query.get('categoryId')).toBe('9007199254740993')
-    expect(query.get('published')).toBe('false')
+    const query = fetcher.mock.calls[2]?.[1]?.query
+    expect(withQuery('/admin/products', query as Record<string, string>)).toBe(
+      '/admin/products?keyword=tag+%2B+sensor?&categoryId=9007199254740993&published=false&page=0&size=20'
+    )
   })
 
   it('上传传递固定 purpose，CSV 使用认证 Blob 请求', async () => {
@@ -62,6 +63,9 @@ describe('后台管理服务', () => {
     expect(formData.get('file')).toBe(image)
     expect(fetcher.mock.calls[2]?.[0]).toBe('/admin/inquiries/export.csv')
     expect(fetcher.mock.calls[2]?.[1]).toEqual(expect.objectContaining({ credentials: 'include', responseType: 'blob' }))
+    expect(withQuery('/admin/inquiries/export.csv', fetcher.mock.calls[2]?.[1]?.query as Record<string, string>)).toBe(
+      '/admin/inquiries/export.csv?status=NEW&keyword=Buyer+%26+Co'
+    )
   })
 
   it.each([

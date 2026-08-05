@@ -17,7 +17,7 @@ interface AdminRequestOptions {
   baseURL: string
   method: 'GET' | 'POST' | 'PUT' | 'DELETE'
   credentials: 'include'
-  query?: URLSearchParams
+  query?: Record<string, string>
   body?: unknown
   headers?: Record<string, string>
   responseType?: 'blob'
@@ -53,9 +53,10 @@ export function safeAdminRedirect(value: unknown): string {
 }
 
 function queryOf(values: Record<string, string | number | boolean | undefined>) {
-  const query = new URLSearchParams()
+  // 与公共目录一致，必须传普通对象给 ofetch；URLSearchParams 在 query 选项中不会被序列化。
+  const query: Record<string, string> = {}
   Object.entries(values).forEach(([name, value]) => {
-    if (value !== undefined && value !== '') query.set(name, String(value))
+    if (value !== undefined && value !== '') query[name] = String(value)
   })
   return query
 }
@@ -88,7 +89,7 @@ export function createAdminService(fetcher: AdminFetcher, baseURL: string, servi
     throw mapped
   }
 
-  const get = async <T>(path: string, query?: URLSearchParams, responseType?: 'blob', behavior: RequestBehavior = {}): Promise<T> => {
+  const get = async <T>(path: string, query?: Record<string, string>, responseType?: 'blob', behavior: RequestBehavior = {}): Promise<T> => {
     try {
       return await fetcher<T>(path, { baseURL, method: 'GET', credentials: 'include', query, responseType })
     } catch (error) {

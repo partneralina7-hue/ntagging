@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import InquiryForm from '../../components/inquiry/InquiryForm.vue'
 import ProductCard from '../../components/catalog/ProductCard.vue'
-import ProductImage from '../../components/catalog/ProductImage.vue'
+import ProductGallery from '../../components/catalog/ProductGallery.vue'
 import { buildWhatsAppUrl } from '../../composables/useContact'
 import { useCatalogService } from '../../services/catalog'
 import { toProductRouteError } from '../../utils/productPageError'
@@ -70,12 +70,7 @@ useHead(() => ({
       <section class="product-detail"><div class="container">
         <nav class="breadcrumbs" aria-label="Breadcrumb"><NuxtLink to="/">Home</NuxtLink><span aria-hidden="true">/</span><NuxtLink to="/products">Products</NuxtLink><span aria-hidden="true">/</span><span aria-current="page">{{ product.name }}</span></nav>
         <div class="product-detail__grid">
-          <div class="gallery">
-            <ProductImage :src="product.mainImageUrl" :alt="product.name" eager />
-            <div v-if="product.galleryImages.length" class="gallery__thumbs">
-              <ProductImage v-for="(image, index) in product.galleryImages" :key="image" :src="image" :alt="`${product.name} view ${index + 2}`" />
-            </div>
-          </div>
+          <ProductGallery :key="product.id" :main-image-url="product.mainImageUrl" :gallery-images="product.galleryImages" :product-name="product.name" />
           <div class="product-detail__content"><div class="eyebrow">{{ product.categoryName }}</div><h1>{{ product.name }}</h1><p class="product-detail__sku">SKU: {{ product.sku }}</p><p class="product-detail__summary">{{ product.summary }}</p>
             <div v-if="product.applications.length" class="chip-list"><span v-for="item in product.applications" :key="item" class="chip">{{ item }}</span></div>
             <div class="product-detail__actions"><a class="button" :href="whatsappUrl" data-testid="product-whatsapp" target="_blank" rel="noopener noreferrer">Contact Us on WhatsApp</a><a class="button button--ghost" href="#product-inquiry">Send an inquiry</a></div>
