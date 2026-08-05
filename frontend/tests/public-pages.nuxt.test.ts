@@ -39,7 +39,7 @@ vi.mock('../services/catalog', async (importOriginal) => {
 })
 
 const categories = [
-  { id: '1', parentId: null, name: 'Electronic Tags', slug: 'electronic-tags', sortOrder: 1 },
+  { id: '1', parentId: null, name: 'RFID / NFC Tags & Cards', slug: 'rfid-nfc-tags-cards', sortOrder: 1 },
   { id: '2', parentId: null, name: 'RFID Products', slug: 'rfid-products', sortOrder: 2 },
   { id: '3', parentId: null, name: 'Wristbands', slug: 'wristbands', sortOrder: 3 }
 ]
@@ -77,7 +77,8 @@ describe('英文公共页面', () => {
     const wrapper = await mountSuspended(HomePage)
 
     expect(wrapper.findAll('h1')).toHaveLength(1)
-    expect(wrapper.get('h1').text()).toContain('Electronic Tags, RFID & Wristbands')
+    expect(wrapper.get('h1').text()).toContain('RFID / NFC Tags & Cards & Wristbands')
+    expect(wrapper.get('h1').text()).not.toContain('Electronic Tags')
     expect(wrapper.text()).toContain('Explore product categories')
     expect(wrapper.text()).toContain('Featured products')
     expect(wrapper.text()).toContain('Share your requirements')
@@ -200,7 +201,8 @@ describe('英文公共页面', () => {
 
     expect(wrapper.findAll('h1')).toHaveLength(1)
     expect(wrapper.text()).toContain('international B2B buyers')
-    expect(wrapper.text()).toContain('Electronic Tags')
+    expect(wrapper.text()).toContain('RFID / NFC Tags & Cards & Wristbands')
+    expect(wrapper.text()).not.toContain('Electronic Tags')
     expect(wrapper.text()).not.toMatch(/factory|certified|years|clients|capacity|ISO|\d{3,}/i)
   })
 

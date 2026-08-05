@@ -212,7 +212,7 @@
 
 - [ ] **Step 4: 实现品牌视觉与公共页面**
 
-  使用 Logo 的蓝色体系、清晰英文排版、响应式网格和可见焦点状态。首页首屏直接表达 RFID、Electronic Tags、Wristbands 与 OEM/ODM 询盘价值，不展示未经确认的客户数量、认证或产能数字。
+  使用 Logo 的蓝色体系、清晰英文排版、响应式网格和可见焦点状态。首页首屏直接表达 RFID / NFC Tags & Cards & Wristbands 与 OEM/ODM 询盘价值，不展示未经确认的客户数量、认证或产能数字。
 
 - [ ] **Step 5: 接入目录与询盘 API**
 

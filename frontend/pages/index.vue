@@ -12,8 +12,8 @@ const { data: productPage, error: productError, status: productStatus, refresh: 
 const featuredProducts = computed(() => productPage.value?.records.filter(item => item.featured) ?? [])
 
 usePageSeo({
-  title: 'Electronic Tags, RFID & Wristbands | ntagging',
-  description: 'Explore electronic tags, RFID products and wristbands for international B2B product inquiries.',
+  title: 'RFID / NFC Tags & Cards & Wristbands | ntagging',
+  description: 'Explore RFID / NFC tags, cards and wristbands for international B2B product inquiries.',
   path: '/'
 })
 </script>
@@ -24,7 +24,7 @@ usePageSeo({
       <div class="container hero__grid">
         <div class="hero__content">
           <div class="eyebrow">B2B product sourcing</div>
-          <h1>Electronic Tags, RFID &amp; Wristbands for Your Next Project</h1>
+          <h1>RFID / NFC Tags &amp; Cards &amp; Wristbands for Your Next Project</h1>
           <p class="hero__lead">Explore our published product range, then share your application, specifications and estimated quantity for a focused sourcing conversation.</p>
           <div class="hero__actions">
             <NuxtLink class="button" to="/products">Explore Products</NuxtLink>
